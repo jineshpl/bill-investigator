@@ -261,3 +261,63 @@ def test_totals_balance_math_still_runs_when_line_unverified(make_case):
     (f,) = _run(TotalsDontAddUp(), case)
     assert f.dollar_impact == Decimal("50.00")
     assert all(case.record(i).verified for i in f.evidence)
+
+
+# duplicate_charge must be backed by repeated printed rows, within one document
+
+def _page_doc(doc_id: str, text: str):
+    from pathlib import Path
+
+    from investigator.core.models import Document, Page
+
+    page = Page(doc_id=doc_id, number=1, image_path=Path("p.png"), text=text, text_source="pdf")
+    return Document(id=doc_id, path=Path(f"{doc_id}.pdf"), media_type="application/pdf",
+                    pages=[page], kind="itemized_bill")
+
+
+ROW = "03/02/2026 85025 CBC with diff 1 $45.00"
+ROW_DATA = dict(date_of_service="03/02/2026", code="85025", modifiers=[], units=1,
+                charge="$45.00", adjustment=None, payment=None, line_balance=None)
+
+
+def _line(doc_id: str, i: int):
+    from investigator.core.models import Record, SourceRef
+
+    return Record(id=f"{doc_id}:bill_line:{i}", doc_id=doc_id, type="bill_line", data=dict(ROW_DATA),
+                  source=SourceRef(doc_id=doc_id, page=1, source_text=ROW))
+
+
+def _verified_case(docs, records):
+    from investigator.core.models import Case
+    from investigator.core.verify import verify_all
+
+    recs = verify_all(records, {d.id: d for d in docs}, medical_bill.money_fields(),
+                      line_types=medical_bill.line_record_types())
+    assert all(r.verified for r in recs)
+    return Case(id="c", module_id="medical_bill", documents=docs, records=recs)
+
+
+def test_duplicate_single_printed_row_extracted_twice_is_not_flagged():
+    doc = _page_doc("d1", f"City Clinic\n{ROW}\n03/02/2026 36415 Venipuncture 1 $15.00\nTotal $60.00")
+    case = _verified_case([doc], [_line("d1", 0), _line("d1", 1)])
+    assert _run(DuplicateCharge(), case) == []
+
+
+def test_duplicate_printed_twice_is_flagged():
+    doc = _page_doc("d1", f"City Clinic\n{ROW}\n{ROW}\nTotal $90.00")
+    case = _verified_case([doc], [_line("d1", 0), _line("d1", 1)])
+    (f,) = _run(DuplicateCharge(), case)
+    assert f.evidence == ["d1:bill_line:0", "d1:bill_line:1"]
+
+
+def test_duplicate_three_records_two_printed_rows_not_flagged():
+    doc = _page_doc("d1", f"City Clinic\n{ROW}\n{ROW}\nTotal $90.00")
+    case = _verified_case([doc], [_line("d1", 0), _line("d1", 1), _line("d1", 2)])
+    assert _run(DuplicateCharge(), case) == []
+
+
+def test_duplicate_same_bill_uploaded_twice_is_not_flagged():
+    text = f"City Clinic\n{ROW}\nTotal $45.00"
+    docs = [_page_doc("d1", text), _page_doc("d2", text)]
+    case = _verified_case(docs, [_line("d1", 0), _line("d2", 0)])
+    assert _run(DuplicateCharge(), case) == []

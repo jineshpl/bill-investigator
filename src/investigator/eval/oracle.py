@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from investigator.core.models import Case, Document
+from investigator.core.models import Case, Document, Page
 from investigator.eval._layout import LINES_PER_PAGE, fmt_date, money
 from investigator.eval.render_bill import _row as _bill_row
 from investigator.eval.render_eob import _row as _eob_row, eob_totals
@@ -112,6 +112,19 @@ def _doc(id_: str, kind: str) -> Document:
                     pages=[], kind=kind)
 
 
+def _print_pages(doc: Document, records: list) -> None:
+    """Give doc pages that print each of its records' rows, as the rendered PDF does."""
+    rows: dict[int, list[str]] = {}
+    for r in records:
+        if r.doc_id == doc.id:
+            rows.setdefault(r.source.page, []).append(r.source.source_text)
+    doc.pages = [
+        Page(doc_id=doc.id, number=n, image_path=Path(f"{doc.id}-{n}.png"),
+             text="\n".join(rows[n]), text_source="pdf")
+        for n in sorted(rows)
+    ]
+
+
 def oracle_case(spec: CaseSpec) -> Case:
     bill_kind = "summary_bill" if spec.bill_style == "summary" else "itemized_bill"
     bill_doc = _doc("bill", bill_kind)
@@ -122,6 +135,8 @@ def oracle_case(spec: CaseSpec) -> Case:
         eob_doc = _doc("eob", "eob")
         docs.append(eob_doc)
         records += medical_bill.records_from_extraction(eob_doc, _eob_extraction(spec))
+    for doc in docs:
+        _print_pages(doc, records)
     for r in records:
         r.verified = True
     return Case(id=spec.id, module_id=medical_bill.id, documents=docs, records=records)

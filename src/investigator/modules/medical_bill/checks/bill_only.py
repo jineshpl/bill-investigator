@@ -7,7 +7,8 @@ from functools import cache
 from pathlib import Path
 
 from investigator.core.backend import ModelBackend
-from investigator.core.models import Case, Finding
+from investigator.core.models import Case, Finding, Record
+from investigator.core.verify import aligned_windows, line_problem, money_values
 from investigator.modules.medical_bill.checks._common import money, verified_records
 from investigator.modules.medical_bill.matching import parse_date
 
@@ -37,7 +38,33 @@ def _code(r) -> str | None:
     return str(c).strip().upper() if c is not None and str(c).strip() else None
 
 
+def _printed_times(case: Case, lines: list[Record], charge: Decimal) -> int:
+    """How many separate printed rows on the cited pages carry this line.
+
+    A row counts when one of the records' snippets aligns to it and the row prints
+    the charge and a record's code, service date and units.
+    """
+    doc = next((d for d in case.documents if d.id == lines[0].doc_id), None)
+    if doc is None:
+        return 0
+    pages = [p for p in doc.pages if p.number in {r.source.page for r in lines}]
+    amount = abs(charge)
+    snippets = [r.source.source_text for r in lines]
+    return sum(
+        1
+        for p in pages
+        for w in aligned_windows(snippets, p.text)
+        if amount in money_values(w) and any(line_problem(r, w) is None for r in lines)
+    )
+
+
 class DuplicateCharge:
+    """Same code, date, modifiers and charge on two or more rows of one bill.
+
+    A group of n records flags only if the row is printed at least n times on the
+    cited pages, so one printed row extracted twice is not a duplicate.
+    """
+
     id = "duplicate_charge"
     kind = "deterministic"
 
@@ -52,12 +79,12 @@ class DuplicateCharge:
             mods = frozenset(
                 str(m).strip().upper() for m in (r.data.get("modifiers") or []) if str(m).strip()
             )
-            groups[(day, code, mods, charge)].append(r)
+            groups[(r.doc_id, day, code, mods, charge)].append(r)
         findings = []
-        for (day, code, _mods, charge), lines in groups.items():
-            if len(lines) < 2:
-                continue
+        for (_doc, day, code, _mods, charge), lines in groups.items():
             n = len(lines)
+            if n < 2 or _printed_times(case, lines, charge) < n:
+                continue
             printed = lines[0].data.get("date_of_service")
             findings.append(
                 Finding(

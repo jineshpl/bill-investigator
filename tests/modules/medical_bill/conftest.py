@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from investigator.core.models import Case, Document, Record, SourceRef
+from investigator.core.models import Case, Document, Page, Record, SourceRef
 
 _BILL_LINE = {
     "date_of_service": "12/05/2026",
@@ -51,15 +51,37 @@ _EOB_HEADER = {
 }
 
 
-def _doc(id_: str, kind: str) -> Document:
-    return Document(id=id_, path=Path(f"{id_}.pdf"), media_type="application/pdf", pages=[], kind=kind)
+def _doc(id_: str, kind: str, records: list[Record]) -> Document:
+    """A document whose pages print exactly the records' source_text, one row each."""
+    rows: dict[int, list[str]] = {}
+    for r in records:
+        if r.doc_id == id_:
+            rows.setdefault(r.source.page, []).append(r.source.source_text)
+    pages = [
+        Page(doc_id=id_, number=n, image_path=Path(f"{id_}-{n}.png"), text="\n".join(rows[n]),
+             text_source="pdf")
+        for n in sorted(rows)
+    ]
+    return Document(id=id_, path=Path(f"{id_}.pdf"), media_type="application/pdf", pages=pages,
+                    kind=kind)
+
+
+def _printed_row(type_: str, index: int, data: dict) -> str:
+    if type_ not in ("bill_line", "eob_line"):
+        return f"{type_} {index}"
+    code = " ".join(str(data.get("code") or "").split())
+    if data.get("modifiers"):
+        code += "-" + "-".join(data["modifiers"])
+    amount = data.get("charge") if type_ == "bill_line" else data.get("billed")
+    return f"{data.get('date_of_service')} {code} {data.get('description', '')} " \
+           f"{data.get('units', '')} {amount}"
 
 
 def _record(doc_id: str, type_: str, index: int, defaults: dict, overrides: dict) -> Record:
     data = {**defaults, **overrides}
     page = data.pop("page", 1)
     verified = data.pop("verified", True)
-    source_text = data.pop("source_text", f"{type_} {index}")
+    source_text = data.pop("source_text", None) or _printed_row(type_, index, data)
     return Record(
         id=f"{doc_id}:{type_}:{index}",
         doc_id=doc_id,
@@ -81,23 +103,25 @@ def build_case(
     """Build a Case of verified records. Each line or header is a dict of overrides.
 
     Per-record special keys: ``page`` (default 1), ``verified`` (default True),
-    ``source_text``. ``bill_header`` is only created when given; the header
-    gets ``is_itemized`` unless the override sets it.
+    ``source_text`` (default: the printed row built from the data). ``bill_header``
+    is only created when given; the header gets ``is_itemized`` unless the override
+    sets it. Each document's pages print every record's source_text, one row each.
     """
-    documents, records = [], []
+    kinds, records = [], []
     if bill_lines or bill_header is not None:
-        documents.append(_doc("bill", "itemized_bill" if is_itemized else "summary_bill"))
+        kinds.append(("bill", "itemized_bill" if is_itemized else "summary_bill"))
         if bill_header is not None:
             h = {"is_itemized": is_itemized, **bill_header}
             records.append(_record("bill", "bill_header", 0, _BILL_HEADER, h))
         for i, line in enumerate(bill_lines):
             records.append(_record("bill", "bill_line", i, _BILL_LINE, line))
     if eob_lines or eob_header is not None:
-        documents.append(_doc("eob", "eob"))
+        kinds.append(("eob", "eob"))
         if eob_header is not None:
             records.append(_record("eob", "eob_header", 0, _EOB_HEADER, eob_header))
         for i, line in enumerate(eob_lines):
             records.append(_record("eob", "eob_line", i, _EOB_LINE, line))
+    documents = [_doc(id_, kind, records) for id_, kind in kinds]
     return Case(id="c1", module_id="medical_bill", documents=documents, records=records)
 
 

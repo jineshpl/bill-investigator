@@ -9,7 +9,7 @@ amounts, code, date and units it carries must actually be printed on the page.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from decimal import Decimal
 
 from rapidfuzz import fuzz
@@ -34,7 +34,7 @@ def normalize(s: str) -> str:
     return " ".join(s.split())
 
 
-def _money_values(text: str) -> set[Decimal]:
+def money_values(text: str) -> set[Decimal]:
     values: set[Decimal] = set()
     for m in _MONEY_TOKEN.finditer(text):
         try:
@@ -50,27 +50,50 @@ def _with(record: Record, verified: bool, note: str | None) -> Record:
     return record.model_copy(update={"verified": verified, "verify_note": note})
 
 
-def _window(snippet: str, page_text: str) -> tuple[float, str]:
-    """Best fuzzy score and the page text the snippet aligns to, widened to whole tokens."""
+def words(text: str) -> set[str]:
+    """Alphanumeric tokens of normalized text (so "73560-rt" gives "73560" and "rt")."""
+    return set(_WORD.findall(text))
+
+
+def _align(snippet: str, page_text: str) -> tuple[float, int, int]:
+    """Best fuzzy score and the [start, end) span of page_text, widened to whole tokens."""
     # partial_ratio swaps its arguments when the snippet is longer, so guard explicitly.
     if len(snippet) > len(page_text):
-        return 0.0, ""
+        return 0.0, 0, 0
     al = fuzz.partial_ratio_alignment(snippet, page_text)
     start, end = al.dest_start, al.dest_end
     while start > 0 and not page_text[start - 1].isspace():
         start -= 1
     while end < len(page_text) and not page_text[end].isspace():
         end += 1
-    return al.score, page_text[start:end]
+    return al.score, start, end
 
 
-def _line_problem(record: Record, window: str) -> str | None:
+def aligned_windows(snippets: Iterable[str], page_text: str, threshold: int = 90) -> list[str]:
+    """Every separate place on the page any of the snippets aligns to (normalized text).
+
+    Each match is masked before the next search, so one printed row is counted once
+    even when several snippets describe it.
+    """
+    text = normalize(page_text)
+    found: list[str] = []
+    for snippet in dict.fromkeys(normalize(s) for s in snippets):
+        while snippet:
+            score, start, end = _align(snippet, text)
+            if score < threshold or end <= start:
+                break
+            found.append(text[start:end])
+            text = text[:start] + "\0" * (end - start) + text[end:]
+    return found
+
+
+def line_problem(record: Record, window: str) -> str | None:
     """For a line record: its code, service date and units must be printed in the window."""
-    words = set(_WORD.findall(window))
+    tokens = words(window)
     code = record.data.get("code")
     if code is not None and str(code).strip():
         norm = normalize(str(code))
-        if norm not in words:
+        if norm not in tokens:
             return f"code {code} not on the page at the cited row"
     raw_date = record.data.get("date_of_service")
     if raw_date is not None and str(raw_date).strip():
@@ -109,7 +132,8 @@ def verify_record(
     snippet, page_text = normalize(record.source.source_text), normalize(page.text)
     if not snippet:
         return _with(record, False, "empty source_text")
-    score, window = _window(snippet, page_text)
+    score, start, end = _align(snippet, page_text)
+    window = page_text[start:end]
     if score < threshold:
         return _with(
             record,
@@ -117,7 +141,7 @@ def verify_record(
             f"source_text not found on page {page.number} (best score {round(score)})",
         )
 
-    present = _money_values(window)
+    present = money_values(window)
     for field in money_fields:
         raw = record.data.get(field)
         if raw is None:
@@ -131,7 +155,7 @@ def verify_record(
         if abs(value) not in present:
             return _with(record, False, f"{field} {raw} not on the page at the cited row")
     if check_line_fields:
-        problem = _line_problem(record, window)
+        problem = line_problem(record, window)
         if problem:
             return _with(record, False, problem)
     return _with(record, True, None)
