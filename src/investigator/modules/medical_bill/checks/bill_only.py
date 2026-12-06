@@ -86,14 +86,17 @@ class TotalsDontAddUp:
         if not headers:
             return []
         header = headers[0]
-        lines = verified_records(case, "bill_line")
+        lines = [r for r in verified_records(case, "bill_line") if r.doc_id == header.doc_id]
+        all_verified = all(
+            r.verified for r in case.records if r.type == "bill_line" and r.doc_id == header.doc_id
+        )
         total = money(header.data.get("total_charges"))
         if total is None:
             return []
         problems: list[str] = []
         diffs: list[Decimal] = []
 
-        if header.data.get("is_itemized") is True and lines:
+        if header.data.get("is_itemized") is True and lines and all_verified:
             charges = [money(r.data.get("charge")) for r in lines]
             if all(c is not None for c in charges):
                 line_sum = sum(charges, Decimal(0))

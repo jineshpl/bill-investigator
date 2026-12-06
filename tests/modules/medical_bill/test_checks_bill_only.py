@@ -239,3 +239,25 @@ def test_wording_is_neutral(make_case):
     for t in texts:
         for bad in ("overcharg", "fraud", "owed", "you will win"):
             assert bad not in t
+
+
+def test_totals_sum_skipped_when_any_line_unverified(make_case):
+    case = make_case(
+        bill_lines=[
+            {"charge": "$100.00"},
+            {"code": "85025", "charge": "$50.00"},
+            {"code": "80053", "charge": "$20.00", "verified": False},
+        ],
+        bill_header={"total_charges": "$170.00", "balance_due": "$170.00"},
+    )
+    assert _run(TotalsDontAddUp(), case) == []
+
+
+def test_totals_balance_math_still_runs_when_line_unverified(make_case):
+    case = make_case(
+        bill_lines=[{}, {"code": "85025", "verified": False}],
+        bill_header={"total_charges": "$200.00", "balance_due": "$150.00"},
+    )
+    (f,) = _run(TotalsDontAddUp(), case)
+    assert f.dollar_impact == Decimal("50.00")
+    assert all(case.record(i).verified for i in f.evidence)
