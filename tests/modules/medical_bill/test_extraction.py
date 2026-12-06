@@ -134,6 +134,7 @@ def test_module_wiring_and_registration():
     ]
     assert [c.id for c in medical_bill.checks()] == [
         "duplicate_charge", "totals_dont_add_up", "units_outlier", "summary_bill_only",
+        "bill_eob_amount_mismatch", "billed_not_on_eob", "payment_not_credited",
     ]
     assert medical_bill.eval_cases_dir().parts[-2:] == ("eval_cases", "medical_bill")
 

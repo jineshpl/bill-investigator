@@ -8,7 +8,10 @@ from investigator.core.models import Document, Record, SourceRef
 from investigator.core.module import Check
 from investigator.modules.medical_bill import prompts
 from investigator.modules.medical_bill.checks import (
+    BilledNotOnEob,
+    BillEobAmountMismatch,
     DuplicateCharge,
+    PaymentNotCredited,
     SummaryBillOnly,
     TotalsDontAddUp,
     UnitsOutlier,
@@ -69,7 +72,15 @@ class MedicalBillModule:
         }
 
     def checks(self) -> list[Check]:
-        return [DuplicateCharge(), TotalsDontAddUp(), UnitsOutlier(), SummaryBillOnly()]
+        return [
+            DuplicateCharge(),
+            TotalsDontAddUp(),
+            UnitsOutlier(),
+            SummaryBillOnly(),
+            BillEobAmountMismatch(),
+            BilledNotOnEob(),
+            PaymentNotCredited(),
+        ]
 
     def eval_cases_dir(self) -> Path:
         return Path(__file__).resolve().parents[4] / "eval_cases" / "medical_bill"
