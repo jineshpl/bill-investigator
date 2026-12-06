@@ -16,7 +16,8 @@ _EM_CODES = {str(c) for c in range(99202, 99216)}
 # Terms that must never reach a user-facing explanation (case-insensitive substrings).
 BANNED_TERMS = (
     "fraud", "overcharg", "upcod", "illegal", "scam", "owed", "you will win",
-    "entitled to", "refund",
+    "entitled to", "refund", "excessive", "inflated", "improper", "unjustified",
+    "overbill", "abuse",
 )
 NEUTRAL_REASON = (
     "The visit level billed may be worth a question to the provider, based on "

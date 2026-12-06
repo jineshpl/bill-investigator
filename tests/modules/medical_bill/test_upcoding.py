@@ -1,3 +1,5 @@
+import pytest
+
 from investigator.modules.medical_bill.checks.upcoding import (
     BANNED_TERMS,
     PossibleUpcoding,
@@ -84,3 +86,13 @@ def test_judgement_no_context_for_undated_em_line(make_case):
     )
     doc = build_judgement_doc([r for r in case.records if r.verified])
     assert "Undated ECG" not in doc.pages[0].text
+
+
+@pytest.mark.parametrize("word", ["Excessive", "INFLATED", "improper", "Unjustified",
+                                  "overbilled", "abuse"])
+def test_upcoding_more_loaded_words_are_replaced(make_case, word):
+    case = make_case(bill_lines=[{"code": "99215"}])
+    reason = f"The level billed looks {word} for a five minute visit."
+    backend = CannedExtractBackend(UpcodingJudgement(concern=True, reason=reason))
+    (f,) = PossibleUpcoding().run(case, backend)
+    assert word.lower() not in f.explanation.lower()
