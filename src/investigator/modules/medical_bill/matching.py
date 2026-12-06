@@ -65,6 +65,8 @@ def _date_code(bill: Record, eob: Record) -> bool:
 
 
 def _date_amount(bill: Record, eob: Record) -> bool:
+    if _code(bill) is not None and _code(eob) is not None:
+        return False  # both coded: a conflict in code or modifiers never falls back
     charge = _money(bill.data.get("charge"))
     return charge is not None and charge == _money(eob.data.get("billed")) and _same_date(bill, eob)
 

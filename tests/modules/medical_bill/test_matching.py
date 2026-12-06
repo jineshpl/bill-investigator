@@ -69,3 +69,16 @@ def test_denied_line_still_matches():
 def test_unparseable_date_or_amount_no_match():
     assert match_lines([_bill("b1", date="??")], [_eob("e1")])[0].method == "none"
     assert match_lines([_bill("b1", code=None, charge="n/a")], [_eob("e1", code=None)])[0].method == "none"
+
+
+def test_conflicting_codes_or_modifiers_never_fall_back():
+    m = match_lines([_bill("b1", mods=["RT"])], [_eob("e1", mods=["LT"])])
+    assert m[0].method == "none" and m[0].eob is None
+    m = match_lines([_bill("b1", code="73560")], [_eob("e1", code="99213")])
+    assert m[0].method == "none"
+
+
+def test_date_code_pass_runs_before_fallback():
+    m = match_lines([_bill("b1", code=None), _bill("b2")], [_eob("e1")])
+    assert m[0].method == "none" and m[0].eob is None
+    assert m[1].method == "date_code" and m[1].eob.id == "e1"
