@@ -179,9 +179,79 @@ def test_billed_not_on_eob_needs_eob_document(make_case):
     assert _rule(case, BilledNotOnEob) == []
 
 
-def test_billed_not_on_eob_eob_header_only_flags_all_lines(make_case):
+def test_billed_not_on_eob_header_only_eob_is_silent(make_case):
     case = make_case(bill_lines=[{}], eob_header={})
-    assert len(_rule(case, BilledNotOnEob)) == 1
+    assert _rule(case, BilledNotOnEob) == []
+
+
+def test_split_bill_lines_against_one_eob_line_silent(make_case):
+    case = make_case(bill_lines=[{}, {}], eob_lines=[{"billed": "$200.00"}], eob_header={})
+    assert _rule(case, BilledNotOnEob) == []
+
+
+def test_unparseable_bill_date_silent(make_case):
+    case = make_case(
+        bill_lines=[{"code": "85025", "date_of_service": "sometime"}],
+        eob_lines=[{}],
+        eob_header={},
+    )
+    assert _rule(case, BilledNotOnEob) == []
+
+
+def test_eob_split_across_lines_no_line_level_mismatch(make_case):
+    case = make_case(
+        bill_lines=[{"line_balance": "$80.00"}],
+        eob_lines=[
+            {"patient_responsibility": "$40.00"},
+            {"patient_responsibility": "$40.00"},
+        ],
+    )
+    assert _rule(case, BillEobAmountMismatch) == []
+
+
+def test_bill_lines_aggregated_no_line_level_mismatch(make_case):
+    case = make_case(
+        bill_lines=[{"line_balance": "$80.00"}, {"line_balance": "$80.00"}],
+        eob_lines=[{"patient_responsibility": "$80.00"}],
+    )
+    assert _rule(case, BillEobAmountMismatch) == []
+
+
+def test_multiple_eob_headers_silent(make_case):
+    case = make_case(
+        bill_header={"balance_due": "$150.00", "payments": "$0.00"},
+        eob_header={"total_patient_responsibility": "$100.00", "total_plan_paid": "$200.00"},
+    )
+    extra = case.record("eob:eob_header:0").model_copy(update={"id": "eob:eob_header:1"})
+    case.records.append(extra)
+    assert _run_all(case) == []
+
+
+def test_multiple_bill_headers_silent(make_case):
+    case = make_case(
+        bill_header={"balance_due": "$150.00", "payments": "$0.00"},
+        eob_header={"total_patient_responsibility": "$100.00", "total_plan_paid": "$200.00"},
+    )
+    case.records.append(case.record("bill:bill_header:0").model_copy(update={"id": "bill:bill_header:1"}))
+    assert _run_all(case) == []
+
+
+def test_denied_and_paid_lines_together_clean(make_case):
+    case = make_case(
+        bill_lines=[
+            {"code": "99213", "charge": "$250.00", "line_balance": "$250.00"},
+            {"code": "85025", "charge": "$100.00", "line_balance": "$20.00"},
+        ],
+        bill_header={"payments": "$80.00", "balance_due": "$270.00"},
+        eob_lines=[
+            {"code": "99213", "billed": "$250.00", "plan_paid": "$0.00",
+             "not_covered": "$250.00", "patient_responsibility": "$250.00"},
+            {"code": "85025", "billed": "$100.00", "plan_paid": "$80.00",
+             "patient_responsibility": "$20.00"},
+        ],
+        eob_header={"total_plan_paid": "$80.00", "total_patient_responsibility": "$270.00"},
+    )
+    assert _run_all(case) == []
 
 
 # --- payment_not_credited ---------------------------------------------------
