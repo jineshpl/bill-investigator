@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
+import json
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -21,7 +23,9 @@ PRICES: dict[str, tuple[Decimal, Decimal]] = {
     "claude-opus-5-5": (Decimal("4"), Decimal("20")),
 }
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+FALLBACKS = "default"
 MAX_TOKENS = 16000
+USER_TEXT = "Extract per the schema."
 # Images are downscaled at send time only; ingest and OCR keep full resolution.
 MAX_IMAGE_EDGE = 1568
 JPEG_QUALITY = 85
@@ -90,14 +94,34 @@ def document_blocks(doc: Document) -> list[dict[str, Any]]:
     raise NotImplementedError(f"media type {doc.media_type} not supported")
 
 
+def request_fingerprint(doc: Document | None) -> dict[str, Any]:
+    """Every request setting that changes the answer, for cache keys.
+
+    With a document, includes the user text and a hash of the content blocks as
+    sent (after image downscaling and JPEG encoding), not of the source file.
+    """
+    fp: dict[str, Any] = {
+        "max_tokens": MAX_TOKENS, "betas": [FALLBACK_BETA], "fallbacks": FALLBACKS,
+    }
+    if doc is not None:
+        blocks = json.dumps(document_blocks(doc), sort_keys=True).encode()
+        fp["user_text"] = USER_TEXT
+        fp["content_sha256"] = hashlib.sha256(blocks).hexdigest()
+    return fp
+
+
 class ClaudeBackend:
     def __init__(self, client: anthropic.Anthropic | None = None, model: str = DEFAULT_MODEL):
         self.client = client or anthropic.Anthropic()
         self.model = model
         self.name = f"claude:{model}"
 
+    @staticmethod
+    def request_fingerprint(doc: Document | None) -> dict[str, Any]:
+        return request_fingerprint(doc)
+
     def extract(self, doc: Document, schema: type[T], instructions: str, effort: Effort) -> ModelResult[T]:
-        content = [*document_blocks(doc), {"type": "text", "text": "Extract per the schema."}]
+        content = [*document_blocks(doc), {"type": "text", "text": USER_TEXT}]
         # No thinking, temperature or prefill: thinking is always adaptive on this model.
         response = self.client.beta.messages.parse(
             model=self.model,
@@ -108,7 +132,7 @@ class ClaudeBackend:
             output_format=schema,
             messages=[{"role": "user", "content": content}],
             betas=[FALLBACK_BETA],
-            fallbacks="default",
+            fallbacks=FALLBACKS,
         )
         if response.stop_reason == "refusal":
             raise ModelRefusal(f"model refused extraction of {doc.id}")
@@ -131,7 +155,7 @@ class ClaudeBackend:
             output_config={"effort": effort},
             messages=[{"role": "user", "content": inputs}],
             betas=[FALLBACK_BETA],
-            fallbacks="default",
+            fallbacks=FALLBACKS,
         )
         if response.stop_reason == "refusal":
             raise ModelRefusal("model refused generation")

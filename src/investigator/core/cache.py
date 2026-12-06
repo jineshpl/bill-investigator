@@ -57,15 +57,27 @@ class CachingBackend:
             json.dumps({"value": value, "usage": usage.model_dump(mode="json")}, indent=2)
         )
 
-    def extract(self, doc: Document, schema: type[T], instructions: str, effort: Effort) -> ModelResult[T]:
+    def _request(self, doc: Document | None):
+        """What identifies the request beyond schema, instructions and effort.
+
+        Backends that expose request_fingerprint (Claude) describe the request as
+        sent; for others, the document content is hashed.
+        """
+        fingerprint = getattr(self.inner, "request_fingerprint", None)
+        if fingerprint is not None:
+            return fingerprint(doc)
+        if doc is None:
+            return None
         if doc.media_type == "text/plain":
             # Synthetic text documents have no file on disk: key on their content.
             content = doc.joined_text().encode()
         else:
             content = doc.path.read_bytes()
+        return hashlib.sha256(content).hexdigest()
+
+    def extract(self, doc: Document, schema: type[T], instructions: str, effort: Effort) -> ModelResult[T]:
         key = _digest(
-            [self.name, schema.model_json_schema(), instructions, effort,
-             hashlib.sha256(content).hexdigest()]
+            [self.name, schema.model_json_schema(), instructions, effort, self._request(doc)]
         )
         hit = self._load(key)
         if hit is not None:
@@ -75,7 +87,11 @@ class CachingBackend:
         return result
 
     def generate(self, instructions: str, inputs: str, effort: Effort) -> ModelResult[str]:
-        key = _digest([self.name, "generate", instructions, inputs, effort])
+        parts = [self.name, "generate", instructions, inputs, effort]
+        request = self._request(None)
+        if request is not None:
+            parts.append(request)
+        key = _digest(parts)
         hit = self._load(key)
         if hit is not None:
             return ModelResult(hit["value"], Usage.model_validate(hit["usage"]))
@@ -99,6 +115,11 @@ class _LazyClaude:
 
             self._inner = ClaudeBackend()
         return self._inner
+
+    def request_fingerprint(self, doc):
+        from investigator.core.claude_backend import request_fingerprint
+
+        return request_fingerprint(doc)
 
     def extract(self, doc, schema, instructions, effort):
         return self._get().extract(doc, schema, instructions, effort)

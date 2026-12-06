@@ -112,3 +112,48 @@ def test_cache_dir_env_and_argument_override(tmp_path, monkeypatch):
     monkeypatch.setenv("INVESTIGATOR_CACHE_DIR", str(tmp_path / "env"))
     assert backend_from_env("replay").cache_dir == tmp_path / "env"
     assert backend_from_env("replay", cache_dir=tmp_path / "arg").cache_dir == tmp_path / "arg"
+
+
+def _claude_key(tmp_path, doc, monkeypatch, **patch):
+    """The cache key the Claude backend would use, read from the replay miss."""
+    import investigator.core.claude_backend as cb
+
+    for name, value in patch.items():
+        monkeypatch.setattr(cb, name, value)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    b = backend_from_env("replay", cache_dir=tmp_path / "c")
+    with pytest.raises(CacheMiss) as e:
+        b.extract(doc, S, "i", "medium")
+    monkeypatch.undo()
+    return str(e.value).split()[4]
+
+
+def _image_doc(tmp_path):
+    from PIL import Image
+
+    from investigator.core.models import Page
+
+    ip = tmp_path / "page-1.png"
+    Image.new("RGB", (64, 48), "white").save(ip)
+    page = Page(doc_id="d", number=1, image_path=ip, text="", text_source="ocr")
+    return Document(id="d", path=tmp_path / "photo.jpg", media_type="image/jpeg", pages=[page])
+
+
+def test_claude_key_covers_request_settings(tmp_path, monkeypatch):
+    doc = make_doc(tmp_path)
+    base = _claude_key(tmp_path, doc, monkeypatch)
+    assert _claude_key(tmp_path, doc, monkeypatch) == base
+    assert _claude_key(tmp_path, doc, monkeypatch, MAX_TOKENS=8000) != base
+    assert _claude_key(tmp_path, doc, monkeypatch, USER_TEXT="Something else.") != base
+    assert _claude_key(tmp_path, doc, monkeypatch, FALLBACK_BETA="other-beta") != base
+    assert _claude_key(tmp_path, doc, monkeypatch, FALLBACKS="none") != base
+
+
+def test_claude_key_hashes_the_image_bytes_actually_sent(tmp_path, monkeypatch):
+    doc = _image_doc(tmp_path)
+    base = _claude_key(tmp_path, doc, monkeypatch)
+    # Same source file, different encoding at send time: a different request.
+    assert _claude_key(tmp_path, doc, monkeypatch, JPEG_QUALITY=40) != base
+    # The source file is not what is hashed: a re-save that encodes the same is the same key.
+    doc.path.write_bytes(b"source bytes are not sent")
+    assert _claude_key(tmp_path, doc, monkeypatch) == base
