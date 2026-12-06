@@ -51,6 +51,17 @@ lines:
   charge: '48.00'
   allowed: '19.25'
   patient_responsibility: '0.00'
+- date: 2026-09-14
+  code: A4550
+  description: Surgical tray
+  units: 1
+  charge: '60.00'
+  allowed: '60.00'
+  patient_responsibility: '60.00'
+  plan_paid: '0.00'
+  not_covered: '60.00'
+  remark_codes:
+  - N130
 eob:
   payer: Aster Mutual Insurance
   claim_number: CLM-26-7741920

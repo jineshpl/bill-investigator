@@ -13,8 +13,8 @@ from pathlib import Path
 from investigator.core.models import Case, Document
 from investigator.eval._layout import LINES_PER_PAGE, fmt_date, money
 from investigator.eval.render_bill import _row as _bill_row
-from investigator.eval.render_eob import _row as _eob_row
-from investigator.eval.spec import ZERO, CaseSpec
+from investigator.eval.render_eob import _row as _eob_row, eob_totals
+from investigator.eval.spec import CaseSpec
 from investigator.modules.medical_bill.module import medical_bill
 from investigator.modules.medical_bill.schemas import (
     BillExtraction, BillHeader, BillLineItem, EobExtraction, EobHeader, EobLineItem,
@@ -66,17 +66,16 @@ def _eob_extraction(spec: CaseSpec) -> EobExtraction:
     eob = spec.eob
     assert eob is not None
     lines = spec.eob_lines
+    billed, paid, owed = eob_totals(spec)
     header = EobHeader(
         page=max(1, -(-len(lines) // LINES_PER_PAGE)),
         source_text=f"Claim Number: {eob.claim_number}",
         payer=eob.payer,
         claim_number=eob.claim_number,
         processed_date=fmt_date(eob.processed_date),
-        total_billed=money(sum((ln.charge for ln in lines), ZERO)),
-        total_plan_paid=money(sum((ln.eob_plan_paid for ln in lines), ZERO)),
-        total_patient_responsibility=money(
-            sum((ln.eob_patient_responsibility for ln in lines), ZERO)
-        ),
+        total_billed=billed,
+        total_plan_paid=paid,
+        total_patient_responsibility=owed,
     )
     items = []
     for i, ln in enumerate(lines):

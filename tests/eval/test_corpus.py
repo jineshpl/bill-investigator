@@ -47,6 +47,8 @@ def test_corpus_valid():
     assert any(len(s.lines) == 40 for s in specs if _group(s) == "clean")
     denied = [s for s in specs if _group(s) == "multi_error"
               and any(ln.plan_paid == 0 and ln.not_covered for ln in s.lines)]
+    assert any(_group(s) == "clean" and any(ln.plan_paid == 0 for ln in s.lines) for s in specs), \
+        "a clean case must include a denied (plan_paid 0) line"
     assert denied, "a multi-error case must include a denied line"
 
 

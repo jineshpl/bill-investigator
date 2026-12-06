@@ -23,6 +23,16 @@ def _row(ln: LineSpec) -> list[str]:
             money(ln.eob_patient_responsibility), " ".join(ln.remark_codes)]
 
 
+def eob_totals(spec: CaseSpec) -> tuple[str, str, str]:
+    """Printed (total billed, total plan paid, total patient responsibility)."""
+    lines = spec.eob_lines
+    return (
+        money(sum((ln.charge for ln in lines), ZERO)),
+        money(sum((ln.eob_plan_paid for ln in lines), ZERO)),
+        money(sum((ln.eob_patient_responsibility for ln in lines), ZERO)),
+    )
+
+
 def render_eob(spec: CaseSpec) -> bytes:
     eob = spec.eob
     assert eob is not None
@@ -44,11 +54,11 @@ def render_eob(spec: CaseSpec) -> bytes:
         y = draw_table(c, y, _HEADERS, [_row(ln) for ln in pages[i]], _WIDTHS,
                        set(range(2, 10)), size=7) - 10
         if i == n - 1:
+            billed, paid, owed = eob_totals(spec)
             draw_totals(c, y - 10, [
-                ("TOTAL BILLED", money(sum((ln.charge for ln in lines), ZERO))),
-                ("TOTAL PLAN PAID", money(sum((ln.eob_plan_paid for ln in lines), ZERO))),
-                ("TOTAL PATIENT RESPONSIBILITY",
-                 money(sum((ln.eob_patient_responsibility for ln in lines), ZERO))),
+                ("TOTAL BILLED", billed),
+                ("TOTAL PLAN PAID", paid),
+                ("TOTAL PATIENT RESPONSIBILITY", owed),
             ])
         else:
             c.setFont(FONT, 8)
