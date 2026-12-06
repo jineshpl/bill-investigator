@@ -53,7 +53,7 @@ class CachingBackend:
     def extract(self, doc: Document, schema: type[T], instructions: str, effort: Effort) -> ModelResult[T]:
         if doc.media_type == "text/plain":
             # Synthetic text documents have no file on disk: key on their content.
-            content = "\n\n".join(page.text for page in doc.pages).encode()
+            content = doc.joined_text().encode()
         else:
             content = doc.path.read_bytes()
         key = _digest(

@@ -1,4 +1,8 @@
-from investigator.modules.medical_bill.checks.upcoding import PossibleUpcoding, build_judgement_doc
+from investigator.modules.medical_bill.checks.upcoding import (
+    BANNED_TERMS,
+    PossibleUpcoding,
+    build_judgement_doc,
+)
 from investigator.modules.medical_bill.schemas import UpcodingJudgement
 from tests.fakes import CannedExtractBackend
 
@@ -30,7 +34,7 @@ def test_upcoding_wording(make_case):
     f = findings[0]
     assert f.title.startswith("Worth asking about:")
     text = (f.title + f.explanation).lower()
-    assert "fraud" not in text and "overcharged" not in text
+    assert not [t for t in BANNED_TERMS if t in text]
     assert f.severity == "low" and f.confidence == "model_judged" and f.dollar_impact is None
     assert f.evidence == ["bill:bill_line:0", "bill:bill_line:1"]
     schema, _instr, effort = backend.calls[0]
@@ -59,3 +63,24 @@ def test_judgement_input_lists_em_lines_and_same_day_context(make_case):
     assert "99214" in text and "Office visit" in text and "$150.00" in text and "12/05/2026" in text
     assert "ECG tracing" in text
     assert "Other day ECG" not in text and "Unverified panel" not in text
+
+
+def test_upcoding_accusatory_reason_is_replaced(make_case):
+    case = make_case(bill_lines=[{"code": "99215"}])
+    reason = "The provider fraudulently upcoded and overcharged you"
+    backend = CannedExtractBackend(UpcodingJudgement(concern=True, reason=reason))
+    (f,) = PossibleUpcoding().run(case, backend)
+    text = (f.title + " " + f.explanation).lower()
+    assert not [t for t in BANNED_TERMS if t in text]
+    assert f.title.startswith("Worth asking about:")
+
+
+def test_judgement_no_context_for_undated_em_line(make_case):
+    case = make_case(
+        bill_lines=[
+            {"code": "99213", "date_of_service": "n/a"},
+            {"code": "93000", "description": "Undated ECG", "date_of_service": "n/a"},
+        ]
+    )
+    doc = build_judgement_doc([r for r in case.records if r.verified])
+    assert "Undated ECG" not in doc.pages[0].text

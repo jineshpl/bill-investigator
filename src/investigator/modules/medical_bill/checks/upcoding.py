@@ -13,13 +13,30 @@ from investigator.modules.medical_bill.schemas import UpcodingJudgement
 _EM_CODES = {str(c) for c in range(99202, 99216)}
 
 
+# Terms that must never reach a user-facing explanation (case-insensitive substrings).
+BANNED_TERMS = (
+    "fraud", "overcharg", "upcod", "illegal", "scam", "owed", "you will win",
+    "entitled to", "refund",
+)
+NEUTRAL_REASON = (
+    "The visit level billed may be worth a question to the provider, based on "
+    "the other services printed for the same date."
+)
+
+
+def _safe_reason(reason: str) -> str:
+    lowered = reason.lower()
+    if any(term in lowered for term in BANNED_TERMS):
+        return NEUTRAL_REASON
+    return reason.strip()
+
+
 def _code(r: Record) -> str:
     return str(r.data.get("code") or "").strip().upper()
 
 
 def _day(r: Record):
-    raw = r.data.get("date_of_service")
-    return parse_date(raw) or (str(raw).strip() if raw else None)
+    return parse_date(r.data.get("date_of_service"))
 
 
 def _is_em(r: Record) -> bool:
@@ -32,10 +49,10 @@ def build_judgement_doc(bill_lines: list[Record]) -> Document:
     Lists each E/M line, then the other lines printed for the same dates.
     """
     em = [r for r in bill_lines if _is_em(r)]
-    days = {_day(r) for r in em}
+    days = {d for d in (_day(r) for r in em) if d is not None}
     context = defaultdict(list)
     for r in bill_lines:
-        if not _is_em(r) and _day(r) in days:
+        if not _is_em(r) and (d := _day(r)) is not None and d in days:
             context[r.data.get("date_of_service")].append(r)
     out = ["Visit (E/M) lines:"]
     for r in em:
@@ -78,7 +95,7 @@ class PossibleUpcoding:
                 severity="low",
                 title="Worth asking about: the level of the office visit billed",
                 explanation=(
-                    f"{result.value.reason.strip()} This is a question to put to the "
+                    f"{_safe_reason(result.value.reason)} This is a question to put to the "
                     "provider, not a conclusion: it may be worth asking how the visit "
                     "level was chosen."
                 ),

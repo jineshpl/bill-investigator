@@ -35,6 +35,10 @@ class Document(BaseModel):
     pages: list[Page]
     kind: str | None = None
 
+    def joined_text(self) -> str:
+        """All page text, as sent to the model and as hashed for cache keys."""
+        return "\n\n".join(page.text for page in self.pages)
+
 
 class SourceRef(BaseModel):
     doc_id: str
