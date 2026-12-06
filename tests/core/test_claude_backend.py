@@ -14,12 +14,12 @@ class Schema(BaseModel):
     title: str
 
 
-def resp(stop_reason="end_turn", parsed=None, content=(), inp=10, out=5):
+def resp(stop_reason="end_turn", parsed=None, content=(), inp=10, out=5, **extra_usage):
     return SimpleNamespace(
         stop_reason=stop_reason,
         parsed_output=parsed,
         content=list(content),
-        usage=SimpleNamespace(input_tokens=inp, output_tokens=out),
+        usage=SimpleNamespace(input_tokens=inp, output_tokens=out, **extra_usage),
     )
 
 
@@ -101,3 +101,18 @@ def test_cost_computed():
     assert u.cost_usd == Decimal("24")
     client = StubClient(resp(parsed=Schema(title="x"), inp=1_000_000, out=1_000_000))
     assert ClaudeBackend(client).generate("i", "x", "low").usage.cost_usd == Decimal("24")
+
+
+def test_cache_tokens_counted_as_input(tmp_path):
+    client = StubClient(
+        resp(
+            parsed=Schema(title="x"),
+            inp=500_000,
+            out=0,
+            cache_creation_input_tokens=300_000,
+            cache_read_input_tokens=200_000,
+        )
+    )
+    usage = ClaudeBackend(client).extract(pdf_doc(tmp_path), Schema, "i", "medium").usage
+    assert usage.input_tokens == 1_000_000
+    assert usage.cost_usd == Decimal("4")

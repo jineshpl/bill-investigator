@@ -20,10 +20,21 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 16000
 
 
+def usage_from_response(model: str, usage: Any) -> Usage:
+    # The API's input_tokens excludes cache reads and cache creation; add them in.
+    input_tokens = (
+        usage.input_tokens
+        + (getattr(usage, "cache_creation_input_tokens", 0) or 0)
+        + (getattr(usage, "cache_read_input_tokens", 0) or 0)
+    )
+    return compute_usage(model, input_tokens, usage.output_tokens)
+
+
 def compute_usage(model: str, input_tokens: int, output_tokens: int) -> Usage:
     in_price, out_price = PRICES[model]
-    # Simplified: cache-read and cache-creation tokens are not priced separately;
-    # everything is billed at the base input price.
+    # Simplified: callers fold cache-read and cache-creation tokens into
+    # input_tokens, and all of them are priced at the base input rate
+    # (real cache reads are cheaper, cache writes dearer).
     cost = (Decimal(input_tokens) * in_price + Decimal(output_tokens) * out_price) / Decimal(1_000_000)
     return Usage(input_tokens=input_tokens, output_tokens=output_tokens, cost_usd=cost)
 
@@ -83,7 +94,7 @@ class ClaudeBackend:
             raise ModelRefusal(f"model refused extraction of {doc.id}")
         if response.parsed_output is None:
             raise ValueError(f"no parsed output (stop_reason={response.stop_reason})")
-        usage = compute_usage(self.model, response.usage.input_tokens, response.usage.output_tokens)
+        usage = usage_from_response(self.model, response.usage)
         return ModelResult(value=response.parsed_output, usage=usage)
 
     def generate(self, instructions: str, inputs: str, effort: Effort) -> ModelResult[str]:
@@ -99,7 +110,7 @@ class ClaudeBackend:
         if response.stop_reason == "refusal":
             raise ModelRefusal("model refused generation")
         text = "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
-        usage = compute_usage(self.model, response.usage.input_tokens, response.usage.output_tokens)
+        usage = usage_from_response(self.model, response.usage)
         return ModelResult(value=text, usage=usage)
 
 
