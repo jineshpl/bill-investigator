@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 
-import pytest
 
 from investigator.eval.run import run_eval, main
 from investigator.eval.spec import load_case

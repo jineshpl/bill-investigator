@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
 
 from investigator.core.backend import CacheMiss, Effort, ModelBackend, ModelResult, T
 from investigator.core.models import Document, Usage

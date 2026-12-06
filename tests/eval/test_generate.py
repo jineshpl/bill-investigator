@@ -8,7 +8,7 @@ import yaml
 
 from investigator.core.ingest import ingest
 from investigator.eval.generate import generate_case, main
-from investigator.eval.spec import CaseSpec, LineSpec, load_case
+from investigator.eval.spec import CaseSpec, load_case
 
 
 def _line(i: int, **kw) -> dict:
