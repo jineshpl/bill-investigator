@@ -116,3 +116,16 @@ def test_cache_tokens_counted_as_input(tmp_path):
     usage = ClaudeBackend(client).extract(pdf_doc(tmp_path), Schema, "i", "medium").usage
     assert usage.input_tokens == 1_000_000
     assert usage.cost_usd == Decimal("4")
+
+
+def test_claude_text_plain_block(tmp_path):
+    pages = [
+        Page(doc_id="u", number=n, image_path=tmp_path / "u.txt", text=t, text_source="pdf")
+        for n, t in ((1, "first page"), (2, "second page"))
+    ]
+    doc = Document(id="u", path=tmp_path / "u.txt", media_type="text/plain", pages=pages)
+    client = StubClient(resp(parsed=Schema(title="x")))
+    ClaudeBackend(client).extract(doc, Schema, "i", "high")
+    blocks = client.kwargs["messages"][0]["content"]
+    assert [b["type"] for b in blocks] == ["text", "text"]
+    assert blocks[0]["text"] == "first page\n\nsecond page"

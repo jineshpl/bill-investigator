@@ -70,3 +70,9 @@ def test_core_does_not_import_modules():
         str(p) for p in core.rglob("*.py") if "investigator.modules" in p.read_text()
     ]
     assert offenders == []
+
+
+def test_all_kinds_sorted_union():
+    register(Dummy("a", ["eob", "zeta"]))
+    register(Dummy("b", ["eob", "alpha"]))
+    assert registry.all_kinds() == ["alpha", "eob", "zeta"]

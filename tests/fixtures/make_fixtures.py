@@ -88,3 +88,17 @@ def make_zero_page_pdf(path: Path) -> Path:
     out += b"trailer\n<</Root 1 0 R/Size %d>>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
     path.write_bytes(out)
     return path
+
+
+def make_lines_pdf(path: Path, pages: list[list[str]]) -> Path:
+    """One text line per entry, several lines per page."""
+    c = canvas.Canvas(str(path))
+    for lines in pages:
+        c.setFont("Helvetica", 12)
+        y = 720
+        for line in lines:
+            c.drawString(72, y, line)
+            y -= 20
+        c.showPage()
+    c.save()
+    return path

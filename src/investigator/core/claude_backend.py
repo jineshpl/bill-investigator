@@ -43,6 +43,10 @@ def _b64(data: bytes) -> str:
     return base64.standard_b64encode(data).decode("ascii")
 
 
+def page_text(doc: Document) -> str:
+    return "\n\n".join(page.text for page in doc.pages)
+
+
 def document_blocks(doc: Document) -> list[dict[str, Any]]:
     if doc.media_type == "application/pdf":
         return [
@@ -67,7 +71,9 @@ def document_blocks(doc: Document) -> list[dict[str, Any]]:
             }
             for page in doc.pages
         ]
-    raise NotImplementedError(f"media type {doc.media_type} not supported yet")  # Task 10
+    if doc.media_type == "text/plain":
+        return [{"type": "text", "text": page_text(doc)}]
+    raise NotImplementedError(f"media type {doc.media_type} not supported")
 
 
 class ClaudeBackend:

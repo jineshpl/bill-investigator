@@ -66,3 +66,8 @@ class EobHeader(Sourced):
 class EobExtraction(BaseModel):
     header: EobHeader
     line_items: list[EobLineItem]
+
+
+class UpcodingJudgement(BaseModel):
+    concern: bool
+    reason: str

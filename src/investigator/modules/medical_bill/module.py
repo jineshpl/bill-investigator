@@ -12,6 +12,7 @@ from investigator.modules.medical_bill.checks import (
     BillEobAmountMismatch,
     DuplicateCharge,
     PaymentNotCredited,
+    PossibleUpcoding,
     SummaryBillOnly,
     TotalsDontAddUp,
     UnitsOutlier,
@@ -80,6 +81,7 @@ class MedicalBillModule:
             BillEobAmountMismatch(),
             BilledNotOnEob(),
             PaymentNotCredited(),
+            PossibleUpcoding(),
         ]
 
     def eval_cases_dir(self) -> Path:

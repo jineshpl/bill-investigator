@@ -78,3 +78,19 @@ def test_backend_from_env_replay_needs_no_api_key(tmp_path, monkeypatch):
     assert b.name == "claude:claude-opus-5-5"
     with pytest.raises(CacheMiss):
         b.generate("i", "x", "low")
+
+
+def test_text_plain_key_uses_page_text_not_file(tmp_path):
+    from investigator.core.models import Page
+
+    def text_doc(text):
+        page = Page(doc_id="u", number=1, image_path=tmp_path / "u.txt", text=text, text_source="pdf")
+        return Document(id="u", path=tmp_path / "nonexistent.txt", media_type="text/plain", pages=[page])
+
+    inner = FakeBackend()
+    b = CachingBackend(inner, tmp_path / "c", "record")
+    b.extract(text_doc("alpha"), S, "i", "high")  # path does not exist on disk
+    b.extract(text_doc("alpha"), S, "i", "high")
+    assert inner.calls == 1
+    b.extract(text_doc("beta"), S, "i", "high")
+    assert inner.calls == 2

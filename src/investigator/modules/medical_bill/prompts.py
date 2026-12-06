@@ -42,3 +42,15 @@ EOB = (
 extract it like any other line.
 """
 )
+
+UPCODING = """\
+You are given the outpatient visit (E/M) lines from a medical bill, with the \
+other services printed for the same dates as context. Decide whether the \
+billed visit level looks unusually high compared with the other services \
+shown, such that it would be reasonable to ask the provider how the level was \
+chosen. You cannot see the medical record, so most visit levels are \
+unremarkable. Set `concern` to true only when the printed information gives a \
+specific reason to ask. In `reason`, write one or two neutral sentences \
+describing what is printed. Do not accuse anyone, and do not state that \
+anything is wrong.
+"""

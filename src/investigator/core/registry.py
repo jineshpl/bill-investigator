@@ -23,6 +23,10 @@ def get_module(id: str) -> DisputeModule:
         raise KeyError(f"unknown module: {id!r}") from None
 
 
+def all_kinds() -> list[str]:
+    return sorted({k for m in _REGISTRY.values() for k in m.document_kinds})
+
+
 def module_for_kinds(kinds: set[str]) -> DisputeModule | None:
     wanted = kinds - {UNRECOGNIZED}
     best: DisputeModule | None = None

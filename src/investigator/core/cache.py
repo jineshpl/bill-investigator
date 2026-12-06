@@ -51,9 +51,14 @@ class CachingBackend:
         )
 
     def extract(self, doc: Document, schema: type[T], instructions: str, effort: Effort) -> ModelResult[T]:
+        if doc.media_type == "text/plain":
+            # Synthetic text documents have no file on disk: key on their content.
+            content = "\n\n".join(page.text for page in doc.pages).encode()
+        else:
+            content = doc.path.read_bytes()
         key = _digest(
             [self.name, schema.model_json_schema(), instructions, effort,
-             hashlib.sha256(doc.path.read_bytes()).hexdigest()]
+             hashlib.sha256(content).hexdigest()]
         )
         hit = self._load(key)
         if hit is not None:
@@ -95,8 +100,8 @@ class _LazyClaude:
         return self._get().generate(instructions, inputs, effort)
 
 
-def backend_from_env() -> ModelBackend:
-    mode = os.environ.get("INVESTIGATOR_CACHE_MODE", "replay")
+def backend_from_env(mode: str | None = None) -> ModelBackend:
+    mode = mode or os.environ.get("INVESTIGATOR_CACHE_MODE", "replay")
     if mode not in ("live", "record", "replay"):
         raise ValueError(f"bad INVESTIGATOR_CACHE_MODE: {mode}")
     cache_dir = Path(os.environ.get("INVESTIGATOR_CACHE_DIR", "tests/cassettes"))
