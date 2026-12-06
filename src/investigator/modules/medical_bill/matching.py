@@ -2,15 +2,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime
 from typing import Literal
 
+from investigator.core.dates import parse_date
 from investigator.core.models import Record
 from investigator.core.money import parse_money
 
 log = logging.getLogger(__name__)
-
-_DATE_FORMATS = ("%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d")
 
 
 @dataclass
@@ -18,17 +16,6 @@ class Match:
     bill: Record
     eob: Record | None
     method: Literal["date_code", "date_amount", "none"]
-
-
-def parse_date(s: str | None) -> date | None:
-    if not s:
-        return None
-    for fmt in _DATE_FORMATS:
-        try:
-            return datetime.strptime(s.strip(), fmt).date()
-        except ValueError:
-            continue
-    return None
 
 
 def _code(r: Record) -> str | None:

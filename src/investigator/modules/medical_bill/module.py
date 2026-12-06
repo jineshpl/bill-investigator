@@ -72,6 +72,9 @@ class MedicalBillModule:
             "eob_line": ["billed", "plan_paid", "patient_responsibility"],
         }
 
+    def line_record_types(self) -> list[str]:
+        return ["bill_line", "eob_line"]
+
     def checks(self) -> list[Check]:
         return [
             DuplicateCharge(),

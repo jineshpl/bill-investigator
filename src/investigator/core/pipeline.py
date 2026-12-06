@@ -38,7 +38,12 @@ def run_case(
         if doc.kind in module.document_kinds:
             doc_records, _ = extract_document(doc, module, meter)
             records.extend(doc_records)
-    records = verify_all(records, {d.id: d for d in documents}, module.money_fields())
+    records = verify_all(
+        records,
+        {d.id: d for d in documents},
+        module.money_fields(),
+        line_types=module.line_record_types(),
+    )
 
     case = Case(id=case_id, module_id=module.id, documents=documents, records=records)
     for check in module.checks():

@@ -112,3 +112,78 @@ def test_empty_snippet_fails(page_text):
     out = verify_record(make_rec("   "), make_doc(page_text), [])
     assert out.verified is False
     assert out.verify_note == "empty source_text"
+
+
+# --- C1 / I2: amounts and line identity are checked against the page, not the snippet.
+
+PAGE = (
+    "City Clinic Statement\n"
+    "10/13/2026 99213 Established patient office visit, low complexity 1 $165.00\n"
+    "10/13/2026 85025 Complete blood count with differential 1 $48.00\n"
+    "Total charges $213.00"
+)
+CBC = "10/13/2026 85025 Complete blood count with differential 1 {}"
+CBC_DATA = {"date_of_service": "10/13/2026", "code": "85025", "units": 1}
+
+
+@pytest.mark.parametrize("charge", ["$98.00", "$148.00", "$1,048.00"])
+def test_amount_absent_from_page_fails_even_if_snippet_has_it(charge):
+    rec = make_rec(CBC.format(charge), data={**CBC_DATA, "charge": charge})
+    out = verify_record(rec, make_doc(PAGE), ["charge"], check_line_fields=True)
+    assert out.verified is False
+    assert "charge" in out.verify_note
+
+
+def test_true_line_verifies_with_line_fields():
+    rec = make_rec(CBC.format("$48.00"), data={**CBC_DATA, "charge": "$48.00"})
+    assert verify_record(rec, make_doc(PAGE), ["charge"], check_line_fields=True).verified
+
+
+def test_header_amount_absent_from_page_fails():
+    rec = make_rec("Total charges $2,213.00", data={"total_charges": "$2,213.00"}, type="bill_header")
+    out = verify_record(rec, make_doc(PAGE), ["total_charges"])
+    assert out.verified is False
+    good = make_rec("Total charges $213.00", data={"total_charges": "$213.00"}, type="bill_header")
+    assert verify_record(good, make_doc(PAGE), ["total_charges"]).verified
+
+
+def test_bare_amount_snippet_does_not_verify_a_line():
+    rec = make_rec("$48.00", data={**CBC_DATA, "charge": "$48.00"})
+    out = verify_record(rec, make_doc(PAGE), ["charge"], check_line_fields=True)
+    assert out.verified is False
+    assert "code" in out.verify_note
+
+
+def test_line_code_not_on_page_fails():
+    rec = make_rec(CBC.format("$48.00").replace("85025", "85027"),
+                   data={**CBC_DATA, "code": "85027", "charge": "$48.00"})
+    out = verify_record(rec, make_doc(PAGE), ["charge"], check_line_fields=True)
+    assert out.verified is False
+    assert "code" in out.verify_note
+
+
+def test_line_date_not_on_page_fails_but_other_format_verifies():
+    data = {**CBC_DATA, "charge": "$48.00"}
+    bad = make_rec(CBC.format("$48.00").replace("10/13", "10/18"),
+                   data={**data, "date_of_service": "10/18/2026"})
+    out = verify_record(bad, make_doc(PAGE), ["charge"], check_line_fields=True)
+    assert out.verified is False
+    assert "date" in out.verify_note
+    iso = make_rec(CBC.format("$48.00"), data={**data, "date_of_service": "2026-10-13"})
+    assert verify_record(iso, make_doc(PAGE), ["charge"], check_line_fields=True).verified
+
+
+def test_line_units_not_on_page_fails():
+    rec = make_rec(CBC.format("$48.00").replace(" 1 $", " 12 $"),
+                   data={**CBC_DATA, "units": 12, "charge": "$48.00"})
+    out = verify_record(rec, make_doc(PAGE), ["charge"], check_line_fields=True)
+    assert out.verified is False
+    assert "units" in out.verify_note
+
+
+def test_verify_all_applies_line_fields_by_type():
+    doc = make_doc(PAGE)
+    line = make_rec("$48.00", data={**CBC_DATA, "charge": "$48.00"})
+    out = verify_all([line], {"d1": doc}, {"bill_line": ["charge"]}, line_types={"bill_line"})
+    assert out[0].verified is False
+    assert verify_all([line], {"d1": doc}, {"bill_line": ["charge"]})[0].verified
