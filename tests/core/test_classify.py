@@ -26,3 +26,8 @@ def test_classify_coerces_unknown():
 
 def test_classify_model_says_unrecognized():
     assert classify(DOC, ClassifyBackend("unrecognized"), KINDS)[0] == "unrecognized"
+
+
+def test_classify_matches_kind_case_insensitively():
+    assert classify(DOC, ClassifyBackend(" EOB "), KINDS)[0] == "eob"
+    assert classify(DOC, ClassifyBackend("Itemized_Bill"), KINDS)[0] == "itemized_bill"

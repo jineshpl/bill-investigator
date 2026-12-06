@@ -23,7 +23,6 @@ def classify(
         "Give a one-sentence reason."
     )
     result = backend.extract(doc, Classification, instructions, "low")
-    kind = result.value.kind.strip()
-    if kind not in known_kinds:
-        kind = UNRECOGNIZED
+    by_lower = {k.lower(): k for k in known_kinds}
+    kind = by_lower.get(result.value.kind.strip().lower(), UNRECOGNIZED)
     return kind, result.usage
