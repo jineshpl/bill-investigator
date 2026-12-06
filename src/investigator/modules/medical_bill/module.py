@@ -7,6 +7,12 @@ from pydantic import BaseModel
 from investigator.core.models import Document, Record, SourceRef
 from investigator.core.module import Check
 from investigator.modules.medical_bill import prompts
+from investigator.modules.medical_bill.checks import (
+    DuplicateCharge,
+    SummaryBillOnly,
+    TotalsDontAddUp,
+    UnitsOutlier,
+)
 from investigator.modules.medical_bill.schemas import BillExtraction, EobExtraction
 
 
@@ -35,7 +41,10 @@ class MedicalBillModule:
             header_type, line_type = "eob_header", "eob_line"
         else:
             raise ValueError(f"unsupported extraction: {type(extraction).__name__}")
-        records = [self._record(doc, header_type, 0, extraction.header)]
+        header = self._record(doc, header_type, 0, extraction.header)
+        if isinstance(extraction, BillExtraction):
+            header.data["is_itemized"] = extraction.is_itemized
+        records = [header]
         records += [
             self._record(doc, line_type, i, item) for i, item in enumerate(extraction.line_items)
         ]
@@ -60,7 +69,7 @@ class MedicalBillModule:
         }
 
     def checks(self) -> list[Check]:
-        return []
+        return [DuplicateCharge(), TotalsDontAddUp(), UnitsOutlier(), SummaryBillOnly()]
 
     def eval_cases_dir(self) -> Path:
         return Path(__file__).resolve().parents[4] / "eval_cases" / "medical_bill"

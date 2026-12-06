@@ -58,6 +58,8 @@ def test_records_from_extraction():
     assert "page" not in recs[2].data and "source_text" not in recs[2].data
     assert recs[2].data["charge"] == "$100.00"
     assert all(r.doc_id == "d1" and not r.verified for r in recs)
+    assert recs[0].data["is_itemized"] is True
+    assert "is_itemized" not in recs[1].data
 
 
 def test_extract_document_with_fake_backend():
@@ -130,7 +132,9 @@ def test_module_wiring_and_registration():
     assert medical_bill.money_fields()["eob_line"] == [
         "billed", "plan_paid", "patient_responsibility",
     ]
-    assert medical_bill.checks() == []
+    assert [c.id for c in medical_bill.checks()] == [
+        "duplicate_charge", "totals_dont_add_up", "units_outlier", "summary_bill_only",
+    ]
     assert medical_bill.eval_cases_dir().parts[-2:] == ("eval_cases", "medical_bill")
 
 
