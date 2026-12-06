@@ -106,6 +106,13 @@ def test_prompt_mentions_every_page():
     for p in (prompts.BILL, prompts.EOB):
         assert "every page" in p
         assert "verbatim" in p
+    for p in (prompts.BILL, prompts.EOB):
+        assert "Extract only per-service rows" in p
+        assert "subtotal, page-total, carried-forward" in p
+        assert "not per-service belong in the header" in p
+        assert "totals block" in p and "must be null" in p
+        assert "A printed $0.00 (or 0.00) is a value: copy it" in p
+        assert "Use null only when the field is not printed at all" in p
     assert "1-based" in prompts.BILL and "is_itemized" in prompts.BILL
 
 

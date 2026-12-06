@@ -8,8 +8,18 @@ including the date, code, description and amounts.
 - Copy every amount exactly as printed (for example "$1,234.00", "(50.00)", \
 "50.00 CR"). Do not normalize, round or compute amounts.
 - Put modifiers (for example "59", "RT", "LT") in `modifiers`, never in `code`.
-- Never infer values that are not printed. Use null for anything missing.
-- Totals usually appear on the last page; read them into the header.
+- Never infer values that are not printed. Use null only when the field is not \
+printed at all. A printed $0.00 (or 0.00) is a value: copy it.
+- Extract only per-service rows. Never extract subtotal, page-total, \
+carried-forward, balance-forward or summary rows ("total charges") as line items.
+- Payment or adjustment rows that are not per-service belong in the header's \
+payments/adjustments, not in line_items. A per-service row's own adjustment, \
+payment or balance columns go in that line's fields.
+- Header grounding: for the header, `page` and `source_text` must point to the \
+totals block (usually on the last page), copied verbatim and containing the \
+printed total amounts. Non-money identity fields such as provider, payer, \
+account number and dates may be taken from anywhere in the document. Any header \
+money field that is not printed in that totals block must be null.
 """
 
 BILL = (
