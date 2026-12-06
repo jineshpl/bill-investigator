@@ -1,0 +1,296 @@
+id: clean-05-multipage-pt40
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Pinecrest Physical Therapy
+  address: 37 Mill Street, Oak Hollow, ZZ 00505
+  account_number: PPT-118842
+  statement_date: 2026-06-06
+payer: Aster Mutual Insurance
+lines:
+- date: 2026-03-03
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-03-03
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-05
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-05
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-10
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-03-10
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-12
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-12
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-17
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-03-17
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-19
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-19
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-24
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-03-24
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-26
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-03-26
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-03
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-04-03
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-05
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-05
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-10
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-04-10
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-12
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-12
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-17
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-04-17
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-19
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-19
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-24
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-04-24
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-26
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-04-26
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-05-03
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-05-03
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-05-05
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-05-05
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-05-10
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '15.00'
+- date: 2026-05-10
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-05-12
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+- date: 2026-05-12
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Aster Mutual Insurance
+  claim_number: AMI-26-550913
+  processed_date: 2026-05-24
+planted: []
+expected_findings: []

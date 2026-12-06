@@ -1,0 +1,58 @@
+id: multi-03-denied-units-paynotcred
+variant: clean_pdf
+bill_style: itemized_with_line_balances
+provider:
+  name: Summit Urgent Care
+  address: 1500 Ridge Parkway, Cedar Falls, ZZ 00303
+  account_number: SUC-390027
+  statement_date: 2026-11-21
+payer: Evergreen Health Plan
+lines:
+- date: 2026-10-27
+  code: '99283'
+  description: Urgent care visit, moderate
+  units: 1
+  charge: '340.00'
+  allowed: '210.00'
+  patient_responsibility: '40.00'
+- date: 2026-10-27
+  code: A4550
+  description: Surgical tray
+  units: 1
+  charge: '60.00'
+  allowed: '60.00'
+  patient_responsibility: '60.00'
+  plan_paid: '0.00'
+  not_covered: '60.00'
+  remark_codes:
+  - N130
+- date: 2026-10-27
+  code: J1100
+  description: Dexamethasone injection 1 mg
+  units: 12
+  charge: '130.00'
+  allowed: '70.00'
+  patient_responsibility: '0.00'
+- date: 2026-10-27
+  code: '93000'
+  description: Electrocardiogram with interpretation
+  units: 1
+  charge: '120.00'
+  allowed: '60.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Evergreen Health Plan
+  claim_number: EHP-2026-0160722
+  processed_date: 2026-11-08
+planted:
+- units_outlier
+- payment_not_credited
+expected_findings:
+- rule_id: units_outlier
+  codes:
+  - J1100
+- rule_id: payment_not_credited
+  codes: []
+- rule_id: bill_eob_amount_mismatch
+  codes: []
+bill_payments: '20.00'

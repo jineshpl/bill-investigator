@@ -1,0 +1,78 @@
+id: clean-04-balances-ortho
+variant: clean_pdf
+bill_style: itemized_with_line_balances
+provider:
+  name: Lakeshore Orthopedic Associates
+  address: 88 Harbor Road, Port Merrin, ZZ 00202
+  account_number: LOA-771903
+  statement_date: 2026-09-19
+payer: Evergreen Health Plan
+lines:
+- date: 2026-08-04
+  code: '99204'
+  description: New patient office visit, moderate complexity
+  units: 1
+  charge: '295.00'
+  allowed: '190.00'
+  patient_responsibility: '190.00'
+  deductible: '190.00'
+- date: 2026-08-04
+  code: '73560'
+  description: Knee x-ray 1-2 views
+  units: 1
+  charge: '140.00'
+  allowed: '82.00'
+  patient_responsibility: '82.00'
+  deductible: '82.00'
+- date: 2026-08-04
+  code: '73610'
+  description: Ankle x-ray 3 or more views
+  units: 1
+  charge: '165.00'
+  allowed: '96.00'
+  patient_responsibility: '96.00'
+  deductible: '96.00'
+- date: 2026-08-04
+  code: J3301
+  description: Triamcinolone injection 10 mg
+  units: 4
+  charge: '38.00'
+  allowed: '21.00'
+  patient_responsibility: '21.00'
+  deductible: '21.00'
+- date: 2026-08-04
+  code: '96372'
+  description: Therapeutic injection, intra-articular
+  units: 1
+  charge: '82.00'
+  allowed: '44.00'
+  patient_responsibility: '44.00'
+  deductible: '44.00'
+- date: 2026-08-25
+  code: '99213'
+  description: Established patient follow-up visit, low complexity
+  units: 1
+  charge: '175.00'
+  allowed: '112.00'
+  patient_responsibility: '25.00'
+  copay: '25.00'
+- date: 2026-08-25
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '90.00'
+  allowed: '52.00'
+  patient_responsibility: '0.00'
+- date: 2026-08-25
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '95.00'
+  allowed: '56.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Evergreen Health Plan
+  claim_number: EHP-2026-0087135
+  processed_date: 2026-09-06
+planted: []
+expected_findings: []

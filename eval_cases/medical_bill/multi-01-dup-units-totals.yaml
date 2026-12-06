@@ -1,0 +1,49 @@
+id: multi-01-dup-units-totals
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Riverbend Family Medicine
+  address: 412 Alder Lane, Fairhaven, ZZ 00101
+  account_number: RFM-204815
+  statement_date: 2026-10-24
+payer: Aster Mutual Insurance
+lines:
+- date: 2026-09-29
+  code: '99213'
+  description: Established patient office visit, low complexity
+  units: 1
+  charge: '165.00'
+- date: 2026-09-29
+  code: '36415'
+  description: Routine venipuncture blood draw
+  units: 3
+  charge: '54.00'
+- date: 2026-09-29
+  code: '80053'
+  description: Comprehensive metabolic panel
+  units: 1
+  charge: '64.00'
+- date: 2026-09-29
+  code: '80053'
+  description: Comprehensive metabolic panel
+  units: 1
+  charge: '64.00'
+- date: 2026-09-29
+  code: '85025'
+  description: Complete blood count with differential
+  units: 1
+  charge: '48.00'
+planted:
+- duplicate_charge
+- units_outlier
+- totals_dont_add_up
+expected_findings:
+- rule_id: duplicate_charge
+  codes:
+  - '80053'
+- rule_id: units_outlier
+  codes:
+  - '36415'
+- rule_id: totals_dont_add_up
+  codes: []
+totals_offset: '40.00'

@@ -1,0 +1,36 @@
+id: one-summary-01
+variant: clean_pdf
+bill_style: summary
+provider:
+  name: Northgate Regional Hospital
+  address: 2200 Northgate Drive, Westbrook, ZZ 00404
+  account_number: NRH-5510342
+  statement_date: 2026-10-26
+payer: Cedar Valley Health Partners
+lines:
+- date: 2026-10-01
+  code: '99285'
+  description: Emergency department visit, high
+  units: 1
+  charge: '1450.00'
+  allowed: '860.00'
+  patient_responsibility: '250.00'
+- date: 2026-10-01
+  code: '74177'
+  description: Abdomen and pelvis CT with contrast
+  units: 1
+  charge: '1920.00'
+  allowed: '1100.00'
+  patient_responsibility: '0.00'
+- date: 2026-10-01
+  code: '80053'
+  description: Comprehensive metabolic panel
+  units: 1
+  charge: '96.00'
+  allowed: '44.00'
+  patient_responsibility: '0.00'
+planted:
+- summary_bill_only
+expected_findings:
+- rule_id: summary_bill_only
+  codes: []

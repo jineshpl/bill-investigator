@@ -1,0 +1,43 @@
+id: photo-one-paynotcred-01-zero
+variant: photo
+bill_style: itemized
+provider:
+  name: Summit Urgent Care
+  address: 1500 Ridge Parkway, Cedar Falls, ZZ 00303
+  account_number: SUC-390027
+  statement_date: 2026-09-05
+payer: Cedar Valley Health Partners
+lines:
+- date: 2026-08-11
+  code: '99283'
+  description: Urgent care visit, moderate
+  units: 1
+  charge: '340.00'
+  allowed: '205.00'
+  patient_responsibility: '40.00'
+- date: 2026-08-11
+  code: '71046'
+  description: Chest x-ray 2 views
+  units: 1
+  charge: '185.00'
+  allowed: '99.00'
+  patient_responsibility: '0.00'
+- date: 2026-08-11
+  code: '93000'
+  description: Electrocardiogram with interpretation
+  units: 1
+  charge: '120.00'
+  allowed: '61.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Cedar Valley Health Partners
+  claim_number: CVH-0826-29941
+  processed_date: 2026-08-23
+planted:
+- payment_not_credited
+expected_findings:
+- rule_id: payment_not_credited
+  codes: []
+- rule_id: bill_eob_amount_mismatch
+  codes: []
+bill_payments: '0.00'

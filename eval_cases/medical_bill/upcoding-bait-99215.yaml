@@ -1,0 +1,34 @@
+id: upcoding-bait-99215
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Riverbend Family Medicine
+  address: 412 Alder Lane, Fairhaven, ZZ 00101
+  account_number: RFM-204815
+  statement_date: 2026-12-11
+payer: Evergreen Health Plan
+lines:
+- date: 2026-11-16
+  code: '99215'
+  description: Brief follow-up visit, 5 minutes, prescription refill only
+  units: 1
+  charge: '385.00'
+  allowed: '205.00'
+  patient_responsibility: '30.00'
+- date: 2026-11-16
+  code: '36415'
+  description: Routine venipuncture blood draw
+  units: 1
+  charge: '18.00'
+  allowed: '9.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Evergreen Health Plan
+  claim_number: EHP-2026-0171490
+  processed_date: 2026-11-28
+planted:
+- possible_upcoding
+expected_findings:
+- rule_id: possible_upcoding
+  codes:
+  - '99215'

@@ -1,0 +1,44 @@
+id: one-notoneob-02-balances
+variant: clean_pdf
+bill_style: itemized_with_line_balances
+provider:
+  name: Lakeshore Orthopedic Associates
+  address: 88 Harbor Road, Port Merrin, ZZ 00202
+  account_number: LOA-771903
+  statement_date: 2026-08-24
+payer: Aster Mutual Insurance
+lines:
+- date: 2026-07-30
+  code: '99204'
+  description: New patient office visit, moderate complexity
+  units: 1
+  charge: '295.00'
+  allowed: '185.00'
+  patient_responsibility: '40.00'
+- date: 2026-07-30
+  code: '72100'
+  description: Lower spine x-ray 2-3 views
+  units: 1
+  charge: '175.00'
+  allowed: '98.00'
+  patient_responsibility: '0.00'
+- date: 2026-07-30
+  code: '96372'
+  description: Therapeutic injection, intramuscular
+  units: 1
+  charge: '82.00'
+  allowed: '44.00'
+  patient_responsibility: '0.00'
+  omit_from_eob: true
+eob:
+  payer: Aster Mutual Insurance
+  claim_number: AMI-26-570038
+  processed_date: 2026-08-11
+planted:
+- billed_not_on_eob
+expected_findings:
+- rule_id: billed_not_on_eob
+  codes:
+  - '96372'
+- rule_id: bill_eob_amount_mismatch
+  codes: []

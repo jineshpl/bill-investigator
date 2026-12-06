@@ -1,0 +1,51 @@
+id: one-duplicate-02-xray
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Lakeshore Orthopedic Associates
+  address: 88 Harbor Road, Port Merrin, ZZ 00202
+  account_number: LOA-771903
+  statement_date: 2026-10-12
+payer: Aster Mutual Insurance
+lines:
+- date: 2026-09-17
+  code: '99213'
+  description: Established patient follow-up visit, low complexity
+  units: 1
+  charge: '175.00'
+  allowed: '110.00'
+  patient_responsibility: '30.00'
+- date: 2026-09-17
+  code: '73560'
+  description: Knee x-ray 1-2 views
+  units: 1
+  charge: '140.00'
+  allowed: '84.00'
+  patient_responsibility: '0.00'
+- date: 2026-09-17
+  code: '73560'
+  description: Knee x-ray 1-2 views
+  units: 1
+  charge: '140.00'
+  allowed: '84.00'
+  patient_responsibility: '0.00'
+  omit_from_eob: true
+- date: 2026-09-17
+  code: '96372'
+  description: Therapeutic injection, intramuscular
+  units: 1
+  charge: '70.00'
+  allowed: '40.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Aster Mutual Insurance
+  claim_number: AMI-26-601774
+  processed_date: 2026-09-29
+planted:
+- duplicate_charge
+expected_findings:
+- rule_id: duplicate_charge
+  codes:
+  - '73560'
+- rule_id: bill_eob_amount_mismatch
+  codes: []

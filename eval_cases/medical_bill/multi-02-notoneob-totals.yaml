@@ -1,0 +1,53 @@
+id: multi-02-notoneob-totals
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Lakeshore Orthopedic Associates
+  address: 88 Harbor Road, Port Merrin, ZZ 00202
+  account_number: LOA-771903
+  statement_date: 2026-09-07
+payer: Cedar Valley Health Partners
+lines:
+- date: 2026-08-13
+  code: '99214'
+  description: Established patient office visit, moderate complexity
+  units: 1
+  charge: '210.00'
+  allowed: '135.00'
+  patient_responsibility: '35.00'
+- date: 2026-08-13
+  code: '73610'
+  description: Ankle x-ray 3 or more views
+  units: 1
+  charge: '165.00'
+  allowed: '94.00'
+  patient_responsibility: '0.00'
+- date: 2026-08-13
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '58.00'
+  patient_responsibility: '0.00'
+  omit_from_eob: true
+- date: 2026-08-13
+  code: '96372'
+  description: Therapeutic injection, intramuscular
+  units: 1
+  charge: '70.00'
+  allowed: '38.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Cedar Valley Health Partners
+  claim_number: CVH-0826-38204
+  processed_date: 2026-08-25
+planted:
+- billed_not_on_eob
+- totals_dont_add_up
+expected_findings:
+- rule_id: billed_not_on_eob
+  codes:
+  - '97110'
+- rule_id: totals_dont_add_up
+  codes: []
+balance_due: '35.00'

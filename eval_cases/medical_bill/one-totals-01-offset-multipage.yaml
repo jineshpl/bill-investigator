@@ -1,0 +1,166 @@
+id: one-totals-01-offset-multipage
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Northgate Regional Hospital
+  address: 2200 Northgate Drive, Westbrook, ZZ 00404
+  account_number: NRH-5510342
+  statement_date: 2026-08-16
+payer: Cedar Valley Health Partners
+lines:
+- date: 2026-05-04
+  code: '80048'
+  description: Basic metabolic panel
+  units: 1
+  charge: '34.00'
+- date: 2026-05-06
+  code: '85025'
+  description: Complete blood count with differential
+  units: 1
+  charge: '48.00'
+- date: 2026-05-08
+  code: '80053'
+  description: Comprehensive metabolic panel
+  units: 1
+  charge: '64.00'
+- date: 2026-05-10
+  code: '81001'
+  description: Urinalysis with microscopy
+  units: 1
+  charge: '22.00'
+- date: 2026-05-12
+  code: '83036'
+  description: Hemoglobin A1c test
+  units: 1
+  charge: '41.00'
+- date: 2026-05-14
+  code: '84443'
+  description: Thyroid stimulating hormone test
+  units: 1
+  charge: '62.00'
+- date: 2026-05-16
+  code: '80048'
+  description: Basic metabolic panel
+  units: 1
+  charge: '34.00'
+- date: 2026-05-18
+  code: '85025'
+  description: Complete blood count with differential
+  units: 1
+  charge: '48.00'
+- date: 2026-05-20
+  code: '80053'
+  description: Comprehensive metabolic panel
+  units: 1
+  charge: '64.00'
+- date: 2026-05-22
+  code: '81001'
+  description: Urinalysis with microscopy
+  units: 1
+  charge: '22.00'
+- date: 2026-06-04
+  code: '83036'
+  description: Hemoglobin A1c test
+  units: 1
+  charge: '41.00'
+- date: 2026-06-06
+  code: '84443'
+  description: Thyroid stimulating hormone test
+  units: 1
+  charge: '62.00'
+- date: 2026-06-08
+  code: '80048'
+  description: Basic metabolic panel
+  units: 1
+  charge: '34.00'
+- date: 2026-06-10
+  code: '85025'
+  description: Complete blood count with differential
+  units: 1
+  charge: '48.00'
+- date: 2026-06-12
+  code: '80053'
+  description: Comprehensive metabolic panel
+  units: 1
+  charge: '64.00'
+- date: 2026-06-14
+  code: '81001'
+  description: Urinalysis with microscopy
+  units: 1
+  charge: '22.00'
+- date: 2026-06-16
+  code: '83036'
+  description: Hemoglobin A1c test
+  units: 1
+  charge: '41.00'
+- date: 2026-06-18
+  code: '84443'
+  description: Thyroid stimulating hormone test
+  units: 1
+  charge: '62.00'
+- date: 2026-06-20
+  code: '80048'
+  description: Basic metabolic panel
+  units: 1
+  charge: '34.00'
+- date: 2026-06-22
+  code: '85025'
+  description: Complete blood count with differential
+  units: 1
+  charge: '48.00'
+- date: 2026-07-04
+  code: '80053'
+  description: Comprehensive metabolic panel
+  units: 1
+  charge: '64.00'
+- date: 2026-07-06
+  code: '81001'
+  description: Urinalysis with microscopy
+  units: 1
+  charge: '22.00'
+- date: 2026-07-08
+  code: '83036'
+  description: Hemoglobin A1c test
+  units: 1
+  charge: '41.00'
+- date: 2026-07-10
+  code: '84443'
+  description: Thyroid stimulating hormone test
+  units: 1
+  charge: '62.00'
+- date: 2026-07-12
+  code: '80048'
+  description: Basic metabolic panel
+  units: 1
+  charge: '34.00'
+- date: 2026-07-14
+  code: '85025'
+  description: Complete blood count with differential
+  units: 1
+  charge: '48.00'
+- date: 2026-07-16
+  code: '80053'
+  description: Comprehensive metabolic panel
+  units: 1
+  charge: '64.00'
+- date: 2026-07-18
+  code: '81001'
+  description: Urinalysis with microscopy
+  units: 1
+  charge: '22.00'
+- date: 2026-07-20
+  code: '83036'
+  description: Hemoglobin A1c test
+  units: 1
+  charge: '41.00'
+- date: 2026-07-22
+  code: '84443'
+  description: Thyroid stimulating hormone test
+  units: 1
+  charge: '62.00'
+planted:
+- totals_dont_add_up
+expected_findings:
+- rule_id: totals_dont_add_up
+  codes: []
+totals_offset: '-65.00'

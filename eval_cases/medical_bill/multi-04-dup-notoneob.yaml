@@ -1,0 +1,56 @@
+id: multi-04-dup-notoneob
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Pinecrest Physical Therapy
+  address: 37 Mill Street, Oak Hollow, ZZ 00505
+  account_number: PPT-118842
+  statement_date: 2026-08-08
+payer: Aster Mutual Insurance
+lines:
+- date: 2026-07-14
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 2
+  charge: '98.00'
+  allowed: '60.00'
+  patient_responsibility: '15.00'
+- date: 2026-07-14
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+- date: 2026-07-14
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+  omit_from_eob: true
+- date: 2026-07-14
+  code: '90471'
+  description: Immunization administration
+  units: 1
+  charge: '32.00'
+  allowed: '18.00'
+  patient_responsibility: '0.00'
+  omit_from_eob: true
+eob:
+  payer: Aster Mutual Insurance
+  claim_number: AMI-26-562201
+  processed_date: 2026-07-26
+planted:
+- duplicate_charge
+- billed_not_on_eob
+expected_findings:
+- rule_id: duplicate_charge
+  codes:
+  - '97140'
+- rule_id: billed_not_on_eob
+  codes:
+  - '90471'
+- rule_id: bill_eob_amount_mismatch
+  codes: []

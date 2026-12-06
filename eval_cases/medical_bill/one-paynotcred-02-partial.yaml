@@ -1,0 +1,50 @@
+id: one-paynotcred-02-partial
+variant: clean_pdf
+bill_style: itemized_with_line_balances
+provider:
+  name: Northgate Regional Hospital
+  address: 2200 Northgate Drive, Westbrook, ZZ 00404
+  account_number: NRH-5510342
+  statement_date: 2026-10-30
+payer: Evergreen Health Plan
+lines:
+- date: 2026-10-05
+  code: '99285'
+  description: Emergency department visit, high
+  units: 1
+  charge: '1450.00'
+  allowed: '880.00'
+  patient_responsibility: '250.00'
+- date: 2026-10-05
+  code: '74177'
+  description: Abdomen and pelvis CT with contrast
+  units: 1
+  charge: '1920.00'
+  allowed: '1120.00'
+  patient_responsibility: '0.00'
+- date: 2026-10-05
+  code: '80053'
+  description: Comprehensive metabolic panel
+  units: 1
+  charge: '96.00'
+  allowed: '52.00'
+  patient_responsibility: '0.00'
+- date: 2026-10-05
+  code: '96374'
+  description: IV push single drug
+  units: 1
+  charge: '210.00'
+  allowed: '118.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Evergreen Health Plan
+  claim_number: EHP-2026-0150048
+  processed_date: 2026-10-17
+planted:
+- payment_not_credited
+expected_findings:
+- rule_id: payment_not_credited
+  codes: []
+- rule_id: bill_eob_amount_mismatch
+  codes: []
+bill_payments: '200.00'

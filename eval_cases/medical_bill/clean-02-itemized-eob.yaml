@@ -1,0 +1,59 @@
+id: clean-02-itemized-eob
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Summit Urgent Care
+  address: 1500 Ridge Parkway, Cedar Falls, ZZ 00303
+  account_number: SUC-390027
+  statement_date: 2026-10-09
+payer: Aster Mutual Insurance
+lines:
+- date: 2026-09-14
+  code: '99283'
+  description: Urgent care visit, moderate
+  units: 1
+  charge: '340.00'
+  allowed: '212.00'
+  patient_responsibility: '40.00'
+  copay: '40.00'
+- date: 2026-09-14
+  code: '71046'
+  description: Chest x-ray 2 views
+  units: 1
+  charge: '185.00'
+  allowed: '96.00'
+  patient_responsibility: '0.00'
+- date: 2026-09-14
+  code: '93000'
+  description: Electrocardiogram with interpretation
+  units: 1
+  charge: '120.00'
+  allowed: '58.00'
+  patient_responsibility: '0.00'
+- date: 2026-09-14
+  code: '96372'
+  description: Therapeutic injection, intramuscular
+  units: 1
+  charge: '75.00'
+  allowed: '31.50'
+  patient_responsibility: '0.00'
+- date: 2026-09-14
+  code: J0696
+  description: Ceftriaxone injection 250 mg
+  units: 2
+  charge: '55.00'
+  allowed: '22.00'
+  patient_responsibility: '0.00'
+- date: 2026-09-14
+  code: '85025'
+  description: Complete blood count with differential
+  units: 1
+  charge: '48.00'
+  allowed: '19.25'
+  patient_responsibility: '0.00'
+eob:
+  payer: Aster Mutual Insurance
+  claim_number: CLM-26-7741920
+  processed_date: 2026-09-26
+planted: []
+expected_findings: []

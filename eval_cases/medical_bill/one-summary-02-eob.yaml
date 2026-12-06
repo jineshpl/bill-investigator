@@ -1,0 +1,33 @@
+id: one-summary-02-eob
+variant: clean_pdf
+bill_style: summary
+provider:
+  name: Northgate Regional Hospital
+  address: 2200 Northgate Drive, Westbrook, ZZ 00404
+  account_number: NRH-5510342
+  statement_date: 2026-09-28
+payer: Aster Mutual Insurance
+lines:
+- date: 2026-09-03
+  code: '99283'
+  description: Emergency department visit, moderate
+  units: 1
+  charge: '980.00'
+  allowed: '570.00'
+  patient_responsibility: '150.00'
+- date: 2026-09-03
+  code: '71046'
+  description: Chest x-ray 2 views
+  units: 1
+  charge: '210.00'
+  allowed: '105.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Aster Mutual Insurance
+  claim_number: AMI-26-588120
+  processed_date: 2026-09-15
+planted:
+- summary_bill_only
+expected_findings:
+- rule_id: summary_bill_only
+  codes: []

@@ -1,0 +1,41 @@
+id: one-totals-02-balance
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Summit Urgent Care
+  address: 1500 Ridge Parkway, Cedar Falls, ZZ 00303
+  account_number: SUC-390027
+  statement_date: 2026-11-27
+payer: Evergreen Health Plan
+lines:
+- date: 2026-11-02
+  code: '99283'
+  description: Urgent care visit, moderate
+  units: 1
+  charge: '340.00'
+  allowed: '215.00'
+  patient_responsibility: '40.00'
+- date: 2026-11-02
+  code: '73610'
+  description: Ankle x-ray 3 or more views
+  units: 1
+  charge: '165.00'
+  allowed: '92.00'
+  patient_responsibility: '0.00'
+- date: 2026-11-02
+  code: A4550
+  description: Surgical tray
+  units: 1
+  charge: '45.00'
+  allowed: '20.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Evergreen Health Plan
+  claim_number: EHP-2026-0142260
+  processed_date: 2026-11-14
+planted:
+- totals_dont_add_up
+expected_findings:
+- rule_id: totals_dont_add_up
+  codes: []
+balance_due: '12.00'

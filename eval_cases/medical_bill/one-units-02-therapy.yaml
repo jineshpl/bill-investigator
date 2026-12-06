@@ -1,0 +1,34 @@
+id: one-units-02-therapy
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Pinecrest Physical Therapy
+  address: 37 Mill Street, Oak Hollow, ZZ 00505
+  account_number: PPT-118842
+  statement_date: 2026-08-01
+payer: Evergreen Health Plan
+lines:
+- date: 2026-07-07
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 6
+  charge: '392.00'
+  allowed: '240.00'
+  patient_responsibility: '30.00'
+- date: 2026-07-07
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '88.00'
+  allowed: '54.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Evergreen Health Plan
+  claim_number: EHP-2026-0118832
+  processed_date: 2026-07-19
+planted:
+- units_outlier
+expected_findings:
+- rule_id: units_outlier
+  codes:
+  - '97110'

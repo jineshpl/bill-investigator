@@ -1,0 +1,78 @@
+id: clean-06-modifiers-units
+variant: clean_pdf
+bill_style: itemized
+provider:
+  name: Lakeshore Orthopedic Associates
+  address: 88 Harbor Road, Port Merrin, ZZ 00202
+  account_number: LOA-771903
+  statement_date: 2026-10-04
+payer: Cedar Valley Health Partners
+lines:
+- date: 2026-09-09
+  code: '73560'
+  description: Knee x-ray 1-2 views, right
+  units: 1
+  charge: '140.00'
+  modifiers:
+  - RT
+  allowed: '84.00'
+  patient_responsibility: '0.00'
+- date: 2026-09-09
+  code: '73560'
+  description: Knee x-ray 1-2 views, left
+  units: 1
+  charge: '140.00'
+  modifiers:
+  - LT
+  allowed: '84.00'
+  patient_responsibility: '0.00'
+- date: 2026-09-09
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '90.00'
+  allowed: '55.00'
+  patient_responsibility: '11.00'
+- date: 2026-09-09
+  code: '97140'
+  description: Manual therapy, separate region
+  units: 2
+  charge: '90.00'
+  modifiers:
+  - '59'
+  allowed: '55.00'
+  patient_responsibility: '11.00'
+- date: 2026-09-09
+  code: '97110'
+  description: Therapeutic exercise each 15 minutes
+  units: 4
+  charge: '98.00'
+  allowed: '60.00'
+  patient_responsibility: '0.00'
+- date: 2026-09-09
+  code: J1100
+  description: Dexamethasone injection 1 mg
+  units: 4
+  charge: '12.00'
+  allowed: '6.50'
+  patient_responsibility: '0.00'
+- date: 2026-09-09
+  code: '96372'
+  description: Therapeutic injection, intramuscular
+  units: 2
+  charge: '70.00'
+  allowed: '38.00'
+  patient_responsibility: '0.00'
+- date: 2026-09-09
+  code: '90472'
+  description: Immunization administration each additional
+  units: 2
+  charge: '28.00'
+  allowed: '15.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Cedar Valley Health Partners
+  claim_number: CVH-0926-41207
+  processed_date: 2026-09-21
+planted: []
+expected_findings: []

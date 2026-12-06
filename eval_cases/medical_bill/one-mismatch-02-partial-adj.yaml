@@ -1,0 +1,41 @@
+id: one-mismatch-02-partial-adj
+variant: clean_pdf
+bill_style: itemized_with_line_balances
+provider:
+  name: Lakeshore Orthopedic Associates
+  address: 88 Harbor Road, Port Merrin, ZZ 00202
+  account_number: LOA-771903
+  statement_date: 2026-11-14
+payer: Cedar Valley Health Partners
+lines:
+- date: 2026-10-20
+  code: '99213'
+  description: Established patient follow-up visit, low complexity
+  units: 1
+  charge: '175.00'
+  allowed: '112.00'
+  patient_responsibility: '25.00'
+- date: 2026-10-20
+  code: '73560'
+  description: Knee x-ray 1-2 views
+  units: 1
+  charge: '140.00'
+  allowed: '84.00'
+  patient_responsibility: '0.00'
+- date: 2026-10-20
+  code: '97140'
+  description: Manual therapy each 15 minutes
+  units: 2
+  charge: '90.00'
+  allowed: '52.00'
+  patient_responsibility: '0.00'
+eob:
+  payer: Cedar Valley Health Partners
+  claim_number: CVH-1026-50911
+  processed_date: 2026-11-01
+planted:
+- bill_eob_amount_mismatch
+expected_findings:
+- rule_id: bill_eob_amount_mismatch
+  codes: []
+bill_adjustments: '60.00'
