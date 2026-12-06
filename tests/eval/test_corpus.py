@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from investigator.eval.metrics import pair_findings
 from investigator.eval.oracle import oracle_case
 from investigator.eval.spec import CaseSpec, load_case
 from investigator.modules.medical_bill.module import medical_bill
@@ -61,19 +62,9 @@ def test_oracle_matches_expected_findings(path):
     for check in medical_bill.checks():
         if check.kind == "deterministic":
             produced += check.run(case, None)
-    remaining = list(produced)
-    missing = []
-    for exp in spec.expected_findings:
-        if exp.rule_id not in DETERMINISTIC:
-            continue
-        for f in remaining:
-            codes = {case.record(e).data.get("code") for e in f.evidence}
-            if f.rule_id == exp.rule_id and set(exp.codes) <= codes:
-                remaining.remove(f)
-                break
-        else:
-            missing.append(exp)
+    expected = [e for e in spec.expected_findings if e.rule_id in DETERMINISTIC]
+    _, unexpected, missing = pair_findings(expected, produced, case)
     assert not missing, f"{spec.id}: expected but not produced: {missing}"
-    assert not remaining, (
-        f"{spec.id}: unexpected findings: {[(f.rule_id, f.evidence) for f in remaining]}"
+    assert not unexpected, (
+        f"{spec.id}: unexpected findings: {[(f.rule_id, f.evidence) for f in unexpected]}"
     )

@@ -32,7 +32,12 @@ def _bill_extraction(spec: CaseSpec) -> BillExtraction:
     last = max(1, -(-len(spec.lines) // LINES_PER_PAGE)) if itemized else 1
     header = BillHeader(
         page=last,
-        source_text=f"BALANCE DUE {money(spec.printed_balance_due)}",
+        source_text=(
+            f"TOTAL CHARGES {money(spec.printed_total_charges)} "
+            f"ADJUSTMENTS {money(spec.printed_adjustments)} "
+            f"PAYMENTS {money(spec.printed_payments)} "
+            f"BALANCE DUE {money(spec.printed_balance_due)}"
+        ),
         provider=p.name,
         account_number=p.account_number,
         statement_date=fmt_date(p.statement_date),
@@ -69,7 +74,10 @@ def _eob_extraction(spec: CaseSpec) -> EobExtraction:
     billed, paid, owed = eob_totals(spec)
     header = EobHeader(
         page=max(1, -(-len(lines) // LINES_PER_PAGE)),
-        source_text=f"Claim Number: {eob.claim_number}",
+        source_text=(
+            f"TOTAL BILLED {billed} TOTAL PLAN PAID {paid} "
+            f"TOTAL PATIENT RESPONSIBILITY {owed}"
+        ),
         payer=eob.payer,
         claim_number=eob.claim_number,
         processed_date=fmt_date(eob.processed_date),
