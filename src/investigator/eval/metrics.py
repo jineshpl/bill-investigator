@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from investigator.core.models import Case, Finding, Usage
 from investigator.core.money import parse_money
@@ -111,7 +111,7 @@ def score_case(spec: CaseSpec, case: Case, seconds: float = 0.0) -> CaseScore:
     for rid in ids:
         try:
             verified += bool(case.record(rid).verified)
-        except KeyError:
+        except KeyError:  # dangling id: counted in the total, never as verified
             pass
     return CaseScore(
         case_id=spec.id, tp=dict(tp), fp=dict(fp), fn=dict(fn),
@@ -133,18 +133,16 @@ class RuleStats(BaseModel):
     fp: int = 0
     fn: int = 0
 
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def precision(self) -> float | None:
         return self.tp / (self.tp + self.fp) if self.tp + self.fp else None
 
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def recall(self) -> float | None:
         return self.tp / (self.tp + self.fn) if self.tp + self.fn else None
 
-    def model_dump(self, **kw):  # include derived values in report.json
-        d = super().model_dump(**kw)
-        d["precision"], d["recall"] = self.precision, self.recall
-        return d
 
 
 class ExtractionStats(BaseModel):
@@ -152,18 +150,16 @@ class ExtractionStats(BaseModel):
     predicted: int = 0
     expected: int = 0
 
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def precision(self) -> float | None:
         return self.tp / self.predicted if self.predicted else None
 
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def recall(self) -> float | None:
         return self.tp / self.expected if self.expected else None
 
-    def model_dump(self, **kw):
-        d = super().model_dump(**kw)
-        d["precision"], d["recall"] = self.precision, self.recall
-        return d
 
 
 class Report(BaseModel):
@@ -177,7 +173,7 @@ class Report(BaseModel):
     mean_cost: Decimal
     total_seconds: float
     mean_seconds: float
-    gates: dict[str, bool]
+    gates: dict[str, bool | None]  # None = n/a (does not block passed)
     gate_notes: dict[str, str] = Field(default_factory=dict)
     errors: dict[str, str] = Field(default_factory=dict)
     passed: bool
@@ -191,8 +187,11 @@ def _default_rules() -> set[str]:
 
 
 def aggregate(
-    scores: list[tuple[CaseSpec, CaseScore]], rules: set[str] | None = None
+    scores: list[tuple[CaseSpec, CaseScore]],
+    rules: set[str] | None = None,
+    filtered: bool = False,
 ) -> Report:
+    """filtered=True (a --only run) makes the rule_coverage gate n/a."""
     det = set(rules) if rules is not None else _default_rules()
     stats: dict[str, dict[str, RuleStats]] = {}
     ext: dict[str, ExtractionStats] = {}
@@ -239,6 +238,10 @@ def aggregate(
         "deterministic_recall": rec_ok,
         "clean_zero_fp": clean_fp == 0,
         "no_errors": not gated_errors,
+        "has_clean_cases": any(s.variant == GATED_VARIANT for s, _ in scores),
+        "rule_coverage": (
+            None if filtered else all(s.tp + s.fn > 0 for s in gated.values())
+        ),
     }
     n = len(scores)
     notes = {r: "n/a" for r, s in gated.items() if s.precision is None and s.recall is None}
@@ -248,5 +251,5 @@ def aggregate(
         clean_deterministic_fp=clean_fp, extraction=ext,
         total_cost=total_cost, mean_cost=total_cost / n if n else Decimal(0),
         total_seconds=total_seconds, mean_seconds=total_seconds / n if n else 0.0,
-        gates=gates, gate_notes=notes, errors=errors, passed=all(gates.values()),
+        gates=gates, gate_notes=notes, errors=errors, passed=all(v is not False for v in gates.values()),
     )

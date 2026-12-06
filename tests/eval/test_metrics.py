@@ -110,7 +110,7 @@ def test_precision_recall_math():
         (_spec("b"), _score(fp={"duplicate_charge": 1}, fn={"duplicate_charge": 1})),
         (_spec("c", variant="photo"), _score(fn={"duplicate_charge": 2})),
     ]
-    rep = aggregate(pairs, rules=RULES)
+    rep = aggregate(pairs, rules=RULES, filtered=True)
     clean = rep.rules["duplicate_charge"]["clean_pdf"]
     assert (clean.tp, clean.fp, clean.fn) == (3, 1, 1)
     assert clean.precision == pytest.approx(0.75) and clean.recall == pytest.approx(0.75)
@@ -128,20 +128,20 @@ def _passing_pairs():
 
 
 def test_gates_pass_on_perfect():
-    rep = aggregate(_passing_pairs(), rules=RULES)
-    assert rep.passed and all(rep.gates.values())
+    rep = aggregate(_passing_pairs(), rules=RULES, filtered=True)
+    assert rep.passed and all(v is not False for v in rep.gates.values())
 
 
 def test_gate_fails_on_clean_case_fp():
     pairs = _passing_pairs() + [(_spec("clean2"), _score(fp={"duplicate_charge": 1}))]
-    rep = aggregate(pairs, rules=RULES)
+    rep = aggregate(pairs, rules=RULES, filtered=True)
     assert rep.gates["clean_zero_fp"] is False
     assert rep.passed is False
 
 
 def test_model_judged_fp_on_clean_not_gated():
     pairs = _passing_pairs() + [(_spec("clean2"), _score(fp={"possible_upcoding": 1}))]
-    assert aggregate(pairs, rules=RULES).passed is True
+    assert aggregate(pairs, rules=RULES, filtered=True).passed is True
 
 
 def test_photo_not_gated():
@@ -150,24 +150,65 @@ def test_photo_not_gated():
          _score(fn={"duplicate_charge": 1}, fp={"duplicate_charge": 4}, cit=(3, 0),
                 error="boom")),
     ]
-    rep = aggregate(pairs, rules=RULES)
+    rep = aggregate(pairs, rules=RULES, filtered=True)
     assert rep.passed is True
 
 
 def test_citation_gate():
     pairs = _passing_pairs() + [(_spec("clean2"), _score(cit=(3, 2)))]
-    rep = aggregate(pairs, rules=RULES)
+    rep = aggregate(pairs, rules=RULES, filtered=True)
     assert rep.gates["citations"] is False and rep.passed is False
 
 
 def test_error_in_clean_case_fails():
     pairs = _passing_pairs() + [(_spec("clean2"), _score(error="CacheMiss: nope"))]
-    rep = aggregate(pairs, rules=RULES)
+    rep = aggregate(pairs, rules=RULES, filtered=True)
     assert rep.passed is False
     assert rep.errors == {"clean2": "CacheMiss: nope"}
 
 
 def test_report_json_decimals_are_strings():
-    rep = aggregate(_passing_pairs(), rules=RULES)
+    rep = aggregate(_passing_pairs(), rules=RULES, filtered=True)
     data = rep.model_dump(mode="json")
     assert data["total_cost"] == "0.20"
+
+
+def test_dangling_evidence_fails_citation_gate():
+    case = _case([_rec("r1", "1")], [_finding("duplicate_charge", ["r1", "ghost"])])
+    sc = score_case(_spec(), case)
+    assert (sc.citations_total, sc.citations_verified) == (2, 1)
+    rep = aggregate([(_spec(), sc)], rules=RULES, filtered=True)
+    assert rep.gates["citations"] is False
+
+
+def test_empty_input_fails():
+    rep = aggregate([], rules=RULES, filtered=True)
+    assert rep.gates["has_clean_cases"] is False and rep.passed is False
+
+
+def test_photo_only_fails():
+    pair = (_spec("ph", "photo", ["duplicate_charge"], [("duplicate_charge", ["1"])]),
+            _score(tp={"duplicate_charge": 1}))
+    assert aggregate([pair], rules=RULES, filtered=True).passed is False
+
+
+def test_rule_coverage_hole_fails_unfiltered():
+    rep = aggregate(_passing_pairs(), rules=RULES)  # totals_dont_add_up never expected
+    assert rep.gates["rule_coverage"] is False and rep.passed is False
+
+
+def test_rule_coverage_full_passes_and_filtered_is_na():
+    pairs = _passing_pairs() + [
+        (_spec("p2", planted=["totals_dont_add_up"], expected=[("totals_dont_add_up", [])]),
+         _score(tp={"totals_dont_add_up": 1}, cit=(1, 1)))]
+    assert aggregate(pairs, rules=RULES).passed is True
+    rep = aggregate(_passing_pairs(), rules=RULES, filtered=True)
+    assert rep.gates["rule_coverage"] is None and rep.passed is True
+
+
+def test_computed_precision_recall_in_json():
+    rep = aggregate([(_spec("a", planted=["duplicate_charge"]),
+                      _score(tp={"duplicate_charge": 3}, fp={"duplicate_charge": 1}))],
+                    rules={"duplicate_charge"}, filtered=True)
+    d = rep.model_dump(mode="json")["rules"]["duplicate_charge"]["clean_pdf"]
+    assert d["precision"] == 0.75 and d["recall"] == 1.0

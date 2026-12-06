@@ -18,7 +18,9 @@ from investigator.eval.metrics import (
 from investigator.eval.spec import CaseSpec, load_case
 
 
-def run_eval(specs: list[CaseSpec], backend: ModelBackend, out_dir: Path) -> Report:
+def run_eval(
+    specs: list[CaseSpec], backend: ModelBackend, out_dir: Path, filtered: bool = False
+) -> Report:
     base = Path(out_dir) / "eval"
     scores: list[tuple[CaseSpec, CaseScore]] = []
     for spec in specs:
@@ -30,7 +32,7 @@ def run_eval(specs: list[CaseSpec], backend: ModelBackend, out_dir: Path) -> Rep
         except Exception as e:  # one bad case must not stop the run
             score = error_score(spec, e, time.perf_counter() - start)
         scores.append((spec, score))
-    return aggregate(scores)
+    return aggregate(scores, filtered=filtered)
 
 
 def _pct(v: float | None) -> str:
@@ -55,7 +57,7 @@ def format_report(rep: Report) -> str:
     lines.append(f"citation verification rate: {_pct(rep.citation_rate)}")
     lines.append("gates (clean_pdf):")
     for g, ok in rep.gates.items():
-        lines.append(f"  {g:<26}{'PASS' if ok else 'FAIL'}")
+        lines.append(f"  {g:<26}{'n/a' if ok is None else 'PASS' if ok else 'FAIL'}")
     if rep.gate_notes:
         lines.append("  n/a rules: " + ", ".join(sorted(rep.gate_notes)))
     for cid, err in rep.errors.items():
@@ -82,7 +84,7 @@ def main(argv: list[str] | None = None, backend: ModelBackend | None = None) -> 
             return 2
         specs = [s for s in specs if s.id in set(args.only)]
     backend = backend or backend_from_env(args.cache_mode)
-    rep = run_eval(specs, backend, args.out)
+    rep = run_eval(specs, backend, args.out, filtered=bool(args.only))
     report_path = args.out / "eval" / "report.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(json.dumps(rep.model_dump(mode="json"), indent=2))
