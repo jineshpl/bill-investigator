@@ -3,10 +3,11 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 from pydantic import BaseModel
 
 from investigator.core.backend import ModelRefusal
-from investigator.core.claude_backend import ClaudeBackend, compute_usage
+from investigator.core.claude_backend import ClaudeBackend, compute_usage, document_blocks
 from investigator.core.models import Document, Page
 
 
@@ -66,14 +67,38 @@ def test_claude_extract_image_blocks_per_page(tmp_path):
     pages = []
     for n in (1, 2):
         ip = tmp_path / f"p{n}.png"
-        ip.write_bytes(b"png%d" % n)
+        Image.new("RGB", (40, 30), "white").save(ip)
         pages.append(Page(doc_id="d", number=n, image_path=ip, text="", text_source="ocr"))
     doc = Document(id="d", path=tmp_path / "x.png", media_type="image/png", pages=pages)
     client = StubClient(resp(parsed=Schema(title="x")))
     ClaudeBackend(client).extract(doc, Schema, "i", "low")
     blocks = client.kwargs["messages"][0]["content"]
     assert [b["type"] for b in blocks] == ["image", "image", "text"]
-    assert blocks[0]["source"]["media_type"] == "image/png"
+    assert blocks[0]["source"]["media_type"] == "image/jpeg"
+
+
+def test_large_image_is_downscaled_and_jpeg_encoded_at_send_time(tmp_path):
+    import io
+
+    import numpy as np
+
+    rng = np.random.default_rng(0)
+    big = Image.fromarray(rng.integers(0, 255, (3000, 4000, 3), dtype=np.uint8))
+    ip = tmp_path / "big.png"
+    big.save(ip)
+    assert ip.stat().st_size > 5 * 1024 * 1024  # the stored page image stays full size
+    page = Page(doc_id="d", number=1, image_path=ip, text="", text_source="ocr")
+    doc = Document(id="d", path=tmp_path / "x.jpg", media_type="image/jpeg", pages=[page])
+    (block,) = document_blocks(doc)
+    assert block["source"]["media_type"] == "image/jpeg"
+    sent = base64.b64decode(block["source"]["data"])
+    assert len(sent) < 5 * 1024 * 1024
+    with Image.open(io.BytesIO(sent)) as im:
+        assert im.format == "JPEG"
+        assert max(im.size) <= 1568 and max(im.size) == 1568
+        assert im.size == (1568, 1176)
+    with Image.open(ip) as stored:
+        assert stored.size == (4000, 3000)
 
 
 def test_claude_refusal_raises(tmp_path):

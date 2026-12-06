@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import base64
+import io
 import sys
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import anthropic
+from PIL import Image
 
 from investigator.core.backend import Effort, ModelRefusal, ModelResult, T
 from investigator.core.models import Document, Usage
@@ -18,6 +20,9 @@ PRICES: dict[str, tuple[Decimal, Decimal]] = {
 }
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_TOKENS = 16000
+# Images are downscaled at send time only; ingest and OCR keep full resolution.
+MAX_IMAGE_EDGE = 1568
+JPEG_QUALITY = 85
 
 
 def usage_from_response(model: str, usage: Any) -> Usage:
@@ -43,6 +48,17 @@ def _b64(data: bytes) -> str:
     return base64.standard_b64encode(data).decode("ascii")
 
 
+def encode_image(path: Path) -> bytes:
+    """JPEG bytes of the image with its long edge at most MAX_IMAGE_EDGE pixels."""
+    with Image.open(path) as im:
+        img = im.convert("RGB")
+    if max(img.size) > MAX_IMAGE_EDGE:
+        img.thumbnail((MAX_IMAGE_EDGE, MAX_IMAGE_EDGE), Image.Resampling.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=JPEG_QUALITY)
+    return buf.getvalue()
+
+
 def document_blocks(doc: Document) -> list[dict[str, Any]]:
     if doc.media_type == "application/pdf":
         return [
@@ -61,8 +77,8 @@ def document_blocks(doc: Document) -> list[dict[str, Any]]:
                 "type": "image",
                 "source": {
                     "type": "base64",
-                    "media_type": "image/png",
-                    "data": _b64(page.image_path.read_bytes()),
+                    "media_type": "image/jpeg",
+                    "data": _b64(encode_image(page.image_path)),
                 },
             }
             for page in doc.pages
