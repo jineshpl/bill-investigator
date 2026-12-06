@@ -14,6 +14,10 @@ from investigator.core.models import Document, Usage
 Mode = Literal["live", "record", "replay"]
 
 
+class ConfigError(ValueError):
+    """Bad configuration from the environment; the message is human-readable."""
+
+
 def _digest(parts: list) -> str:
     blob = json.dumps(parts, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()
@@ -39,7 +43,10 @@ class CachingBackend:
         if p.exists():
             return json.loads(p.read_text())
         if self.mode == "replay":
-            raise CacheMiss(f"no recorded response for {p.name}")
+            raise CacheMiss(
+                f"no recorded response for {p.name}; "
+                "use --cache-mode live (or record) to call the API"
+            )
         return None
 
     def _store(self, key: str, value, usage: Usage) -> None:
@@ -114,6 +121,8 @@ def backend_from_env(mode: str | None = None, cache_dir: Path | None = None) -> 
     """
     mode = mode or os.environ.get("INVESTIGATOR_CACHE_MODE", "replay")
     if mode not in ("live", "record", "replay"):
-        raise ValueError(f"bad INVESTIGATOR_CACHE_MODE: {mode}")
+        raise ConfigError(
+            f"bad INVESTIGATOR_CACHE_MODE {mode!r}: use live, record or replay"
+        )
     cache_dir = Path(cache_dir or os.environ.get("INVESTIGATOR_CACHE_DIR") or default_cache_dir())
     return CachingBackend(_LazyClaude(), cache_dir, mode)

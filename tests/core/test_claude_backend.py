@@ -154,3 +154,14 @@ def test_claude_text_plain_block(tmp_path):
     blocks = client.kwargs["messages"][0]["content"]
     assert [b["type"] for b in blocks] == ["text", "text"]
     assert blocks[0]["text"] == "first page\n\nsecond page"
+
+
+def test_max_tokens_without_parsed_output_raises_truncated(tmp_path):
+    from investigator.core.backend import ModelOutputError, TruncatedOutput
+
+    client = StubClient(resp(stop_reason="max_tokens", parsed=None))
+    with pytest.raises(TruncatedOutput, match="max_tokens"):
+        ClaudeBackend(client).extract(pdf_doc(tmp_path), Schema, "i", "medium")
+    client = StubClient(resp(stop_reason="end_turn", parsed=None))
+    with pytest.raises(ModelOutputError):
+        ClaudeBackend(client).extract(pdf_doc(tmp_path), Schema, "i", "medium")

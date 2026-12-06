@@ -10,7 +10,9 @@ from typing import Any
 import anthropic
 from PIL import Image
 
-from investigator.core.backend import Effort, ModelRefusal, ModelResult, T
+from investigator.core.backend import (
+    Effort, ModelOutputError, ModelRefusal, ModelResult, T, TruncatedOutput,
+)
 from investigator.core.models import Document, Usage
 
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -111,7 +113,13 @@ class ClaudeBackend:
         if response.stop_reason == "refusal":
             raise ModelRefusal(f"model refused extraction of {doc.id}")
         if response.parsed_output is None:
-            raise ValueError(f"no parsed output (stop_reason={response.stop_reason})")
+            if response.stop_reason == "max_tokens":
+                raise TruncatedOutput(
+                    f"output for {doc.id} hit max_tokens ({MAX_TOKENS}) before it was complete"
+                )
+            raise ModelOutputError(
+                f"no structured output for {doc.id} (stop_reason={response.stop_reason})"
+            )
         usage = usage_from_response(self.model, response.usage)
         return ModelResult(value=response.parsed_output, usage=usage)
 

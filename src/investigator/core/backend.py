@@ -21,6 +21,14 @@ class ModelRefusal(Exception):
     """The model declined the request (stop_reason == "refusal")."""
 
 
+class ModelOutputError(Exception):
+    """The model returned no usable structured output."""
+
+
+class TruncatedOutput(ModelOutputError):
+    """The output hit max_tokens before the structured output was complete."""
+
+
 class CacheMiss(Exception):
     """Replay mode saw a request that was never recorded."""
 
