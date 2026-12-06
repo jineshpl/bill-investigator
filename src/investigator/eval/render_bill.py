@@ -62,7 +62,7 @@ def render_bill(spec: CaseSpec) -> bytes:
             y -= 30
         else:
             rows = [_row(ln, spec, with_bal) for ln in pages[i]]
-            y = draw_table(c, y, headers, rows, widths, right) - 10
+            y = draw_table(c, y, headers, rows, widths, right, clip_cols=frozenset({2})) - 10
         if i == n - 1:
             draw_totals(c, y - 10, [
                 ("TOTAL CHARGES", money(spec.printed_total_charges)),

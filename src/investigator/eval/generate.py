@@ -11,12 +11,11 @@ from investigator.eval.spec import CaseSpec, load_case
 
 
 def generate_case(spec: CaseSpec, out_dir: Path) -> list[Path]:
-    case_dir = Path(out_dir) / spec.id
-    case_dir.mkdir(parents=True, exist_ok=True)
+    # Render and validate everything first so a failure leaves no partial output.
     docs = {"bill": render_bill(spec)}
     if spec.eob is not None:
         docs["eob"] = render_eob(spec)
-    paths: list[Path] = []
+    contents: dict[str, bytes] = {}
     for kind, pdf in docs.items():
         if spec.variant == "photo":
             if pdf_page_count(pdf) != 1:
@@ -24,12 +23,15 @@ def generate_case(spec: CaseSpec, out_dir: Path) -> list[Path]:
                     f"case {spec.id}: photo variant is restricted to single-page "
                     f"documents, but the {kind} paginates"
                 )
-            path = case_dir / f"{kind}.png"
-            path.write_bytes(png_bytes(photoize(pdf, seed_for(spec.id, kind))))
+            contents[f"{kind}.png"] = png_bytes(photoize(pdf, seed_for(spec.id, kind)))
         else:
-            path = case_dir / f"{kind}.pdf"
-            path.write_bytes(pdf)
-        paths.append(path)
+            contents[f"{kind}.pdf"] = pdf
+    case_dir = Path(out_dir) / spec.id
+    case_dir.mkdir(parents=True, exist_ok=True)
+    paths: list[Path] = []
+    for name, data in contents.items():
+        (case_dir / name).write_bytes(data)
+        paths.append(case_dir / name)
     return paths
 
 

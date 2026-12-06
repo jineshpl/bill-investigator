@@ -30,25 +30,33 @@ def chunk(items: list, n: int = LINES_PER_PAGE) -> list[list]:
     return [items[i:i + n] for i in range(0, len(items), n)] or [[]]
 
 
-def fit(text: str, width: float, font: str = FONT) -> str:
-    while text and stringWidth(text, font, SIZE) > width:
+def fit(text: str, width: float, font: str = FONT, size: float = SIZE,
+        clip: bool = False, column: str = "") -> str:
+    """Fit text in width. Only free text (clip=True) is shortened, with an
+    ellipsis; any other cell that does not fit raises rather than misprint."""
+    if stringWidth(text, font, size) <= width:
+        return text
+    if not clip:
+        raise ValueError(f"value {text!r} does not fit in column {column!r}")
+    while text and stringWidth(text + "...", font, size) > width:
         text = text[:-1]
-    return text
+    return text + "..."
 
 
 def draw_table(c: Canvas, y: float, headers: list[str], rows: list[list[str]],
-               widths: list[float], right_cols: set[int]) -> float:
+               widths: list[float], right_cols: set[int], size: float = SIZE,
+               clip_cols: frozenset[int] = frozenset()) -> float:
     """Draw a header + rows table starting at y (top); return y below it."""
     x0 = MARGIN
-    c.setFont(BOLD, SIZE)
+    c.setFont(BOLD, size)
     c.setFillGray(0.9)
     c.rect(x0 - 2, y - 4, sum(widths) + 4, ROW_H, stroke=0, fill=1)
     c.setFillGray(0)
     for table_row, font in [(headers, BOLD)] + [(r, FONT) for r in rows]:
         x = x0
-        c.setFont(font, SIZE)
+        c.setFont(font, size)
         for i, (cell, w) in enumerate(zip(table_row, widths)):
-            cell = fit(cell, w - 4, font)
+            cell = fit(cell, w - 4, font, size, i in clip_cols, headers[i])
             if i in right_cols:
                 c.drawRightString(x + w - 4, y, cell)
             else:

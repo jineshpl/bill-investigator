@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+import re
 
 import pytest
 import yaml
@@ -91,8 +92,9 @@ def test_clean_case_defaults_consistent(tmp_path):
     assert eob.name == "eob.pdf"
     bt = _text(bill, tmp_path).joined_text()
     # total 280, adjustments 50, payments 120, balance 110
-    for s in ("$280.00", "$50.00", "$120.00", "$110.00"):
-        assert s in bt
+    for label, val in (("TOTAL CHARGES", "$280.00"), ("ADJUSTMENTS", "$50.00"),
+                       ("PAYMENTS", "$120.00"), ("BALANCE DUE", "$110.00")):
+        assert re.search(rf"{label}\s+{re.escape(val)}", bt)
     et = _text(eob, tmp_path).joined_text()
     assert "CLM-77" in et and "70000" in et and "70001" not in et
     assert "$150.00" in et and "$30.00" in et
@@ -133,3 +135,82 @@ def test_yaml_load_and_cli(tmp_path, capsys):
     assert main([str(cases), str(tmp_path / "out")]) == 0
     assert "1" in capsys.readouterr().out
     assert (tmp_path / "out" / "yaml-case" / "bill.pdf").exists()
+
+
+def _eob(**kw):
+    d = {"payer": "Sample Health Plan", "claim_number": "CLM-9", "processed_date": date(2025, 3, 20)}
+    d.update(kw)
+    return d
+
+
+def _partial_lines(n: int = 3):
+    lines = [
+        _line(0, charge=Decimal("12345.00"), allowed=Decimal("10000.00"),
+              patient_responsibility=Decimal("2500.00"), copay=Decimal("40.00"),
+              remark_codes=["CO-45", "PR-1"]),
+        _line(1, charge=Decimal("300.00"), allowed=Decimal("200.00"),
+              patient_responsibility=Decimal("50.00")),
+    ]
+    lines += [_line(i + 2, charge=Decimal("80.00"), allowed=Decimal("60.00"),
+                    patient_responsibility=Decimal("10.00")) for i in range(n - 2)]
+    return lines
+
+
+def test_balance_equals_eob_patient_responsibility():
+    spec = _spec(3, lines=_partial_lines() + [_line(9, charge=Decimal("75.00"), omit_from_eob=True)],
+                 eob=_eob(), bill_style="itemized_with_line_balances")
+    pr = sum((ln.eob_patient_responsibility for ln in spec.eob_lines), Decimal(0))
+    # unlisted line's full charge is owed on the bill but not on the EOB
+    assert spec.printed_balance_due == pr + Decimal("75.00")
+    clean = _spec(3, lines=_partial_lines(), eob=_eob())
+    pr = sum((ln.eob_patient_responsibility for ln in clean.lines), Decimal(0))
+    assert clean.printed_balance_due == pr
+
+
+def test_line_balances_sum_to_balance_due(tmp_path):
+    spec = _spec(3, lines=_partial_lines() + [_line(9, charge=Decimal("75.00"), omit_from_eob=True)],
+                 eob=_eob(), bill_style="itemized_with_line_balances")
+    text = _text(generate_case(spec, tmp_path / "o")[0], tmp_path).joined_text()
+    import re
+    bals = []
+    for ln in spec.lines:
+        row = next(r for r in text.splitlines() if ln.code_with_modifiers in r)
+        bals.append(Decimal(re.findall(r"\$([\d,]+\.\d\d)", row)[-1].replace(",", "")))
+    assert sum(bals) == spec.printed_balance_due
+    m = re.search(r"BALANCE DUE\s+\$([\d,\.]+)", text)
+    assert Decimal(m.group(1).replace(",", "")) == spec.printed_balance_due
+
+
+def test_multipage_eob_totals_and_labeled_header(tmp_path):
+    lines = [_line(i, charge=Decimal("100.00"), allowed=Decimal("80.00"),
+                   patient_responsibility=Decimal("20.00")) for i in range(40)]
+    spec = _spec(40, lines=lines, eob=_eob())
+    bill, eob = generate_case(spec, tmp_path / "o")
+    import re
+    doc = _text(eob, tmp_path)
+    assert len(doc.pages) == 2
+    assert "TOTAL BILLED" not in doc.pages[0].text
+    last = doc.pages[1].text
+    assert re.search(r"TOTAL BILLED\s+\$4,000\.00", last)
+    assert re.search(r"TOTAL PLAN PAID\s+\$2,400\.00", last)
+    assert re.search(r"TOTAL PATIENT RESPONSIBILITY\s+\$800\.00", last)
+    bt = _text(bill, tmp_path).pages[-1].text
+    assert re.search(r"TOTAL CHARGES\s+\$4,000\.00", bt)
+    assert re.search(r"ADJUSTMENTS\s+\$800\.00", bt)
+    assert re.search(r"PAYMENTS\s+\$2,400\.00", bt)
+    assert re.search(r"BALANCE DUE\s+\$800\.00", bt)
+
+
+def test_wide_values_render_intact(tmp_path):
+    spec = _spec(3, lines=_partial_lines(), eob=_eob())
+    _, eob = generate_case(spec, tmp_path / "o")
+    text = _text(eob, tmp_path).joined_text()
+    assert "CO-45 PR-1" in text and "$12,345.00" in text and "$10,000.00" in text
+
+
+def test_unfittable_cell_raises_and_writes_nothing(tmp_path):
+    spec = _spec(1, lines=[_line(0, charge=Decimal("1234567890.00"), allowed=Decimal("1234567890.00"))],
+                 eob=_eob())
+    with pytest.raises(ValueError, match="does not fit"):
+        generate_case(spec, tmp_path / "o")
+    assert not (tmp_path / "o").exists()

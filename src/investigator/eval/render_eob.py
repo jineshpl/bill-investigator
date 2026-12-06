@@ -11,7 +11,7 @@ from investigator.eval.spec import ZERO, CaseSpec, LineSpec
 
 _HEADERS = ["Date", "Code", "Billed", "Allowed", "Plan Paid", "Deduct", "Copay",
             "Coins", "Not Cov", "You Owe", "Remark"]
-_WIDTHS = [52, 62, 50, 50, 50, 44, 40, 40, 46, 50, 40]
+_WIDTHS = [48, 56, 44, 44, 44, 44, 44, 44, 44, 44, 76]  # sized for $99,999.99 at 7pt
 
 
 def _row(ln: LineSpec) -> list[str]:
@@ -42,7 +42,7 @@ def render_eob(spec: CaseSpec) -> bytes:
         c.drawString(MARGIN, y - 44, f"Provider: {spec.provider.name}")
         y -= 70
         y = draw_table(c, y, _HEADERS, [_row(ln) for ln in pages[i]], _WIDTHS,
-                       set(range(2, 10))) - 10
+                       set(range(2, 10)), size=7) - 10
         if i == n - 1:
             draw_totals(c, y - 10, [
                 ("TOTAL BILLED", money(sum((ln.charge for ln in lines), ZERO))),
