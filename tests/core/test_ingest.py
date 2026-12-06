@@ -42,9 +42,14 @@ def test_jpeg_media_type(tmp_path):
     assert doc.pages[0].image_path.suffix == ".png"
 
 
-def test_empty_pdf_raises(tmp_path):
-    with pytest.raises(IngestError, match="PDF"):
-        ingest(mf.make_empty_pdf(tmp_path / "e.pdf"), "d5", tmp_path / "work")
+def test_zero_page_pdf_raises(tmp_path):
+    with pytest.raises(IngestError, match="no pages"):
+        ingest(mf.make_zero_page_pdf(tmp_path / "z.pdf"), "d5", tmp_path / "work")
+
+
+def test_corrupt_pdf_raises(tmp_path):
+    with pytest.raises(IngestError, match="not a readable PDF"):
+        ingest(mf.make_empty_pdf(tmp_path / "e.pdf"), "d5b", tmp_path / "work")
 
 
 def test_encrypted_pdf_raises(tmp_path):

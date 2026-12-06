@@ -87,6 +87,16 @@ def _ingest_pdf(path: Path, doc_id: str, out_dir: Path) -> Document:
             raise IngestError(
                 f"{path.name} is encrypted or password-protected; remove the password and try again."
             ) from e
+        # pdfium refuses to open a PDF with an empty page tree; pdfplumber can
+        # tell that apart from a corrupt file.
+        try:
+            with pdfplumber.open(path) as probe:
+                if len(probe.pages) == 0:
+                    raise IngestError(f"{path.name} is a PDF with no pages.") from e
+        except IngestError:
+            raise
+        except Exception:
+            pass
         raise IngestError(f"{path.name} is not a readable PDF: {msg}") from e
     try:
         n = len(pdf)

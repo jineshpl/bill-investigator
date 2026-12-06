@@ -68,3 +68,23 @@ def make_encrypted_pdf(path: Path, text: str = "SECRET BILL") -> Path:
 def make_empty_pdf(path: Path) -> Path:
     path.write_bytes(b"%PDF-1.4\n% not really a pdf\ngarbage\n")
     return path
+
+
+def make_zero_page_pdf(path: Path) -> Path:
+    """A structurally valid PDF whose page tree is empty."""
+    objs = [
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[]/Count 0>>",
+    ]
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for i, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (i, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<</Root 1 0 R/Size %d>>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    path.write_bytes(out)
+    return path
