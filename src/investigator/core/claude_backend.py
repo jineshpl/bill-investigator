@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import base64
+import sys
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import anthropic
+
+from investigator.core.backend import Effort, ModelRefusal, ModelResult, T
+from investigator.core.models import Document, Usage
+
+DEFAULT_MODEL = "claude-opus-5-5"
+# Dollars per million (input, output) tokens.
+PRICES: dict[str, tuple[Decimal, Decimal]] = {
+    "claude-opus-5-5": (Decimal("4"), Decimal("20")),
+}
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+MAX_TOKENS = 16000
+
+
+def compute_usage(model: str, input_tokens: int, output_tokens: int) -> Usage:
+    in_price, out_price = PRICES[model]
+    # Simplified: cache-read and cache-creation tokens are not priced separately;
+    # everything is billed at the base input price.
+    cost = (Decimal(input_tokens) * in_price + Decimal(output_tokens) * out_price) / Decimal(1_000_000)
+    return Usage(input_tokens=input_tokens, output_tokens=output_tokens, cost_usd=cost)
+
+
+def _b64(data: bytes) -> str:
+    return base64.standard_b64encode(data).decode("ascii")
+
+
+def document_blocks(doc: Document) -> list[dict[str, Any]]:
+    if doc.media_type == "application/pdf":
+        return [
+            {
+                "type": "document",
+                "source": {
+                    "type": "base64",
+                    "media_type": "application/pdf",
+                    "data": _b64(doc.path.read_bytes()),
+                },
+            }
+        ]
+    if doc.media_type in ("image/png", "image/jpeg"):
+        return [
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/png",
+                    "data": _b64(page.image_path.read_bytes()),
+                },
+            }
+            for page in doc.pages
+        ]
+    raise NotImplementedError(f"media type {doc.media_type} not supported yet")  # Task 10
+
+
+class ClaudeBackend:
+    def __init__(self, client: anthropic.Anthropic | None = None, model: str = DEFAULT_MODEL):
+        self.client = client or anthropic.Anthropic()
+        self.model = model
+        self.name = f"claude:{model}"
+
+    def extract(self, doc: Document, schema: type[T], instructions: str, effort: Effort) -> ModelResult[T]:
+        content = [*document_blocks(doc), {"type": "text", "text": "Extract per the schema."}]
+        # No thinking, temperature or prefill: thinking is always adaptive on this model.
+        response = self.client.beta.messages.parse(
+            model=self.model,
+            max_tokens=MAX_TOKENS,
+            system=instructions,
+            cache_control={"type": "ephemeral"},
+            output_config={"effort": effort},
+            output_format=schema,
+            messages=[{"role": "user", "content": content}],
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        )
+        if response.stop_reason == "refusal":
+            raise ModelRefusal(f"model refused extraction of {doc.id}")
+        if response.parsed_output is None:
+            raise ValueError(f"no parsed output (stop_reason={response.stop_reason})")
+        usage = compute_usage(self.model, response.usage.input_tokens, response.usage.output_tokens)
+        return ModelResult(value=response.parsed_output, usage=usage)
+
+    def generate(self, instructions: str, inputs: str, effort: Effort) -> ModelResult[str]:
+        response = self.client.beta.messages.create(
+            model=self.model,
+            max_tokens=MAX_TOKENS,
+            system=instructions,
+            output_config={"effort": effort},
+            messages=[{"role": "user", "content": inputs}],
+            betas=[FALLBACK_BETA],
+            fallbacks="default",
+        )
+        if response.stop_reason == "refusal":
+            raise ModelRefusal("model refused generation")
+        text = "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
+        usage = compute_usage(self.model, response.usage.input_tokens, response.usage.output_tokens)
+        return ModelResult(value=text, usage=usage)
+
+
+if __name__ == "__main__":
+    from pydantic import BaseModel
+
+    from investigator.core.cache import backend_from_env
+    from investigator.core.ingest import ingest
+
+    class Title(BaseModel):
+        title: str
+
+    path = Path(sys.argv[1])
+    document = ingest(path, "smoke", Path("work"))
+    result = backend_from_env().extract(document, Title, "Return the document's title.", "medium")
+    print(result.value)
+    print(f"cost: ${result.usage.cost_usd}")
