@@ -100,9 +100,20 @@ class _LazyClaude:
         return self._get().generate(instructions, inputs, effort)
 
 
-def backend_from_env(mode: str | None = None) -> ModelBackend:
+def default_cache_dir() -> Path:
+    """Per-user cache for recorded responses: $XDG_CACHE_HOME or ~/.cache."""
+    base = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
+    return Path(base) / "bill-investigator" / "cassettes"
+
+
+def backend_from_env(mode: str | None = None, cache_dir: Path | None = None) -> CachingBackend:
+    """Claude behind a response cache.
+
+    The cache dir is `cache_dir`, else $INVESTIGATOR_CACHE_DIR, else the user cache
+    dir. Only the eval passes the repo's tests/cassettes.
+    """
     mode = mode or os.environ.get("INVESTIGATOR_CACHE_MODE", "replay")
     if mode not in ("live", "record", "replay"):
         raise ValueError(f"bad INVESTIGATOR_CACHE_MODE: {mode}")
-    cache_dir = Path(os.environ.get("INVESTIGATOR_CACHE_DIR", "tests/cassettes"))
+    cache_dir = Path(cache_dir or os.environ.get("INVESTIGATOR_CACHE_DIR") or default_cache_dir())
     return CachingBackend(_LazyClaude(), cache_dir, mode)

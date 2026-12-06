@@ -72,6 +72,7 @@ def main(argv: list[str] | None = None, backend: ModelBackend | None = None) -> 
     p = argparse.ArgumentParser(prog="python -m investigator.eval")
     p.add_argument("--cases", type=Path, default=Path("eval_cases/medical_bill"))
     p.add_argument("--cache-mode", choices=["live", "record", "replay"], default=None)
+    p.add_argument("--cache-dir", type=Path, default=Path("tests/cassettes"))
     p.add_argument("--only", nargs="+", metavar="ID", default=None)
     p.add_argument("--out", type=Path, default=Path("out"))
     args = p.parse_args(argv)
@@ -83,7 +84,7 @@ def main(argv: list[str] | None = None, backend: ModelBackend | None = None) -> 
             print(f"error: unknown case ids: {sorted(unknown)}", file=sys.stderr)
             return 2
         specs = [s for s in specs if s.id in set(args.only)]
-    backend = backend or backend_from_env(args.cache_mode)
+    backend = backend or backend_from_env(args.cache_mode, args.cache_dir)
     rep = run_eval(specs, backend, args.out, filtered=bool(args.only))
     report_path = args.out / "eval" / "report.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)

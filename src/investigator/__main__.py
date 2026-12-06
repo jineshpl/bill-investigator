@@ -18,6 +18,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("files", nargs="+", type=Path)
     run.add_argument("--cache-mode", choices=["live", "record", "replay"], default=None)
     run.add_argument("--work-dir", type=Path, default=Path("work"))
+    run.add_argument(
+        "--cache-dir", type=Path, default=None,
+        help="recorded responses (default: $INVESTIGATOR_CACHE_DIR or "
+        "~/.cache/bill-investigator/cassettes)",
+    )
     return parser
 
 
@@ -33,7 +38,7 @@ def _table(rows: list[tuple[str, str, str, str]]) -> str:
 def main(argv: list[str] | None = None, backend: ModelBackend | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        backend = backend or backend_from_env(args.cache_mode)
+        backend = backend or backend_from_env(args.cache_mode, args.cache_dir)
         case = run_case(args.files, backend, args.work_dir)
     except (IngestError, CacheMiss, ModelRefusal) as e:
         print(f"error: {e}", file=sys.stderr)

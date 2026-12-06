@@ -94,3 +94,21 @@ def test_text_plain_key_uses_page_text_not_file(tmp_path):
     assert inner.calls == 1
     b.extract(text_doc("beta"), S, "i", "high")
     assert inner.calls == 2
+
+
+def test_default_cache_dir_is_user_cache_not_repo(tmp_path, monkeypatch):
+    from investigator.core.cache import default_cache_dir
+
+    monkeypatch.delenv("INVESTIGATOR_CACHE_DIR", raising=False)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    assert default_cache_dir() == tmp_path / "xdg" / "bill-investigator" / "cassettes"
+    assert backend_from_env("replay").cache_dir == default_cache_dir()
+    monkeypatch.delenv("XDG_CACHE_HOME")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert default_cache_dir() == tmp_path / "home" / ".cache" / "bill-investigator" / "cassettes"
+
+
+def test_cache_dir_env_and_argument_override(tmp_path, monkeypatch):
+    monkeypatch.setenv("INVESTIGATOR_CACHE_DIR", str(tmp_path / "env"))
+    assert backend_from_env("replay").cache_dir == tmp_path / "env"
+    assert backend_from_env("replay", cache_dir=tmp_path / "arg").cache_dir == tmp_path / "arg"
