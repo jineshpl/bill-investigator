@@ -21,3 +21,21 @@ class ClassifyBackend:
 
     def generate(self, instructions, inputs, effort):
         raise NotImplementedError
+
+
+class CannedExtractBackend:
+    """Fake backend whose extract() returns a fixed, pre-built extraction."""
+
+    name = "fake"
+
+    def __init__(self, value, usage: Usage | None = None):
+        self.value = value
+        self.usage = usage or Usage(input_tokens=7, output_tokens=2)
+        self.calls: list[tuple[type, str, str]] = []
+
+    def extract(self, doc, schema, instructions, effort):
+        self.calls.append((schema, instructions, effort))
+        return ModelResult(self.value, self.usage)
+
+    def generate(self, instructions, inputs, effort):
+        raise NotImplementedError

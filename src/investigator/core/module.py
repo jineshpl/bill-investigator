@@ -24,6 +24,10 @@ class DisputeModule(Protocol):
         """Extraction schema keyed by document kind."""
         ...
 
+    def extraction_instructions(self, kind: str) -> str:
+        """Model instructions for extracting a document of this kind."""
+        ...
+
     def records_from_extraction(self, doc: Document, extraction: BaseModel) -> list[Record]: ...
 
     def money_fields(self) -> dict[str, list[str]]:
