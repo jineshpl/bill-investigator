@@ -7,7 +7,7 @@ import numpy as np
 import pdfplumber
 import pypdfium2 as pdfium
 import pytesseract
-from PIL import Image
+from PIL import Image, ImageOps
 
 from investigator.core.models import Document, Page
 
@@ -67,7 +67,8 @@ def ingest(path: Path, doc_id: str, work_dir: Path) -> Document:
 def _ingest_image(path: Path, doc_id: str, out_dir: Path, media_type: str) -> Document:
     try:
         with Image.open(path) as im:
-            img = im.convert("RGB")
+            # Phone photos are often stored sideways with an EXIF orientation tag.
+            img = ImageOps.exif_transpose(im).convert("RGB")
     except Exception as e:  # PIL raises several types
         raise IngestError(f"Could not read image {path.name}: {e}") from e
     image_path = out_dir / "page-1.png"

@@ -62,3 +62,18 @@ def test_unsupported_extension_raises(tmp_path):
     p.write_bytes(b"x")
     with pytest.raises(IngestError, match="(?i)unsupported"):
         ingest(p, "d7", tmp_path / "work")
+
+
+def test_exif_rotated_photo_is_transposed(tmp_path):
+    from PIL import Image
+
+    upright = mf.text_image(["TOTAL CHARGES $500.00"])
+    stored = upright.rotate(90, expand=True)  # camera stored it sideways...
+    exif = Image.Exif()
+    exif[0x0112] = 6  # ...and tagged it "rotate 90 CW to display"
+    p = tmp_path / "phone.jpg"
+    stored.save(p, exif=exif)
+    doc = ingest(p, "d5", tmp_path / "work")
+    with Image.open(doc.pages[0].image_path) as page:
+        assert page.size == upright.size
+    assert "500.00" in doc.pages[0].text
