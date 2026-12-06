@@ -98,3 +98,17 @@ def test_verify_all():
     assert [r.verified for r in out] == [True, False]
     with pytest.raises(KeyError):
         verify_all([good], {}, {})
+
+
+def test_snippet_longer_than_page_fails():
+    doc = make_doc("$180.00")
+    out = verify_record(make_rec("99213 office visit 1 $180.00 plus invented extra stuff"), doc, [])
+    assert out.verified is False
+    assert "not found" in out.verify_note
+
+
+@pytest.mark.parametrize("page_text", ["", "some text"])
+def test_empty_snippet_fails(page_text):
+    out = verify_record(make_rec("   "), make_doc(page_text), [])
+    assert out.verified is False
+    assert out.verify_note == "empty source_text"

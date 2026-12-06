@@ -46,7 +46,11 @@ def verify_record(
     if page is None:
         return _with(record, False, f"page {record.source.page} not found")
 
-    score = fuzz.partial_ratio(normalize(record.source.source_text), normalize(page.text))
+    snippet, page_text = normalize(record.source.source_text), normalize(page.text)
+    if not snippet:
+        return _with(record, False, "empty source_text")
+    # partial_ratio swaps its arguments when the snippet is longer, so guard explicitly.
+    score = 0.0 if len(snippet) > len(page_text) else fuzz.partial_ratio(snippet, page_text)
     if score < threshold:
         return _with(
             record,
