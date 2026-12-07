@@ -38,7 +38,7 @@ pub struct OllamaBackend {
     agent: ureq::Agent,
 }
 
-fn agent(timeout: Duration) -> ureq::Agent {
+pub(crate) fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .http_status_as_error(false)
@@ -47,7 +47,7 @@ fn agent(timeout: Duration) -> ureq::Agent {
         .new_agent()
 }
 
-fn base(url: &str) -> &str {
+pub(crate) fn base(url: &str) -> &str {
     url.trim_end_matches('/')
 }
 
@@ -94,7 +94,7 @@ impl OllamaBackend {
     }
 }
 
-fn unreachable(url: &str, e: impl std::fmt::Display) -> ModelError {
+pub(crate) fn unreachable(url: &str, e: impl std::fmt::Display) -> ModelError {
     ModelError::Unreachable {
         url: url.into(),
         reason: e.to_string(),
@@ -279,7 +279,10 @@ mod tests {
             .complete_json(&req())
             .unwrap_err();
         assert!(matches!(err, ModelError::Unreachable { .. }), "{err:?}");
-        assert!(err.to_string().contains("Is Ollama running?"));
+        assert!(
+            err.to_string()
+                .contains("Is the model server (e.g. Ollama) running?")
+        );
     }
 
     #[test]

@@ -167,11 +167,16 @@ impl AppState {
     }
 
     /// Ask the Ollama server which models it has, in the background.
-    pub fn refresh_models(&mut self, base_url: String, wake: impl Fn() + Send + 'static) {
+    pub fn refresh_models(
+        &mut self,
+        lister: fn(&str) -> Result<Vec<String>, bi_core::backend::ModelError>,
+        base_url: String,
+        wake: impl Fn() + Send + 'static,
+    ) {
         self.models = ModelStatus::Checking;
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let r = bi_llm::list_models(&base_url).map_err(|e| e.to_string());
+            let r = lister(&base_url).map_err(|e| e.to_string());
             let _ = tx.send(WorkerMsg::Models(r));
             wake();
         });

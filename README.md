@@ -33,7 +33,10 @@ from source:
    ollama pull qwen2.5:7b-instruct
    ```
 
-   Any chat model Ollama serves will work; pick it in **Settings**. Larger
+   Any chat model Ollama serves will work; pick it in **Settings**. Already
+   running llama.cpp's `llama-server`, LM Studio or vLLM? Choose
+   **Local server with an OpenAI-style API** in Settings and enter its
+   address (e.g. `http://127.0.0.1:8080/v1`). Larger
    models read messy bills more reliably.
 3. Run the app:
 
@@ -93,8 +96,10 @@ files ─▶ ingest ─▶ classify ─▶ extract (per page) ─▶ verify ─�
 * **Visit-level question** (`bi-core::checks::visit_level`, opt-in): the only
   model-judged check. Its reason is filtered for accusatory language, it never
   carries a dollar amount, and if it can't run the results say so.
-* **Model backend** (`bi-llm`): `OllamaBackend` talks to `/api/chat`, never
-  through an HTTP proxy, with clear errors for "Ollama isn't running" and
+* **Model backends** (`bi-llm`): `OllamaBackend` talks to `/api/chat`;
+  `OpenAiBackend` talks to any local OpenAI-style `/chat/completions` server
+  with `response_format: json_schema`. Neither ever goes
+  through an HTTP proxy, with clear errors for "the server isn't running" and
   "model not installed". `CachingBackend` records replies (in the user cache
   directory) so re-running the same documents is instant.
 * **App** (`bill-investigator-desktop`): [egui](https://github.com/emilk/egui)

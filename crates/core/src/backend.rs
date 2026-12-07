@@ -38,7 +38,9 @@ pub struct ModelReply {
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ModelError {
-    #[error("the local model server is not reachable at {url}. Is Ollama running? ({reason})")]
+    #[error(
+        "the local model server is not reachable at {url}. Is the model server (e.g. Ollama) running? ({reason})"
+    )]
     Unreachable { url: String, reason: String },
     #[error("the model {model} is not installed. Run `ollama pull {model}`")]
     ModelMissing { model: String },

@@ -3,12 +3,14 @@
 
 pub mod cache;
 pub mod ollama;
+pub mod openai;
 
 #[cfg(test)]
 mod testserver;
 
 pub use cache::{CacheMode, CachingBackend};
 pub use ollama::{OllamaBackend, OllamaConfig, list_models};
+pub use openai::{OpenAiBackend, OpenAiConfig, list_openai_models};
 
 #[cfg(test)]
 mod e2e {

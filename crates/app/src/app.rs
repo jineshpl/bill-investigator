@@ -97,13 +97,17 @@ impl BillApp {
     }
 
     fn check_models(&mut self, ctx: &egui::Context) {
-        if self.settings.engine == Engine::Ollama {
-            let ctx = ctx.clone();
-            self.state
-                .refresh_models(self.settings.ollama.base_url.clone(), move || {
-                    ctx.request_repaint()
-                });
-        }
+        let (lister, url): (fn(&str) -> _, String) = match self.settings.engine {
+            Engine::Ollama => (bi_llm::list_models, self.settings.ollama.base_url.clone()),
+            Engine::OpenAiCompatible => (
+                bi_llm::list_openai_models,
+                self.settings.openai.base_url.clone(),
+            ),
+            Engine::SampleReader => return,
+        };
+        let ctx = ctx.clone();
+        self.state
+            .refresh_models(lister, url, move || ctx.request_repaint());
     }
 
     fn start(&mut self, ctx: &egui::Context) {
@@ -134,26 +138,7 @@ impl BillApp {
                 if ui.button("⚙ Settings").clicked() {
                     self.show_settings = true;
                 }
-                let (dot, text) = match (&self.settings.engine, &self.state.models) {
-                    (Engine::SampleReader, _) => (Color32::GOLD, "Demo: sample reader".to_string()),
-                    (_, ModelStatus::Ready(models))
-                        if models.contains(&self.settings.ollama.model) =>
-                    {
-                        (
-                            Color32::from_rgb(40, 160, 80),
-                            format!("Local model: {}", self.settings.ollama.model),
-                        )
-                    }
-                    (_, ModelStatus::Ready(_)) => (
-                        Color32::from_rgb(220, 120, 0),
-                        format!("{} is not installed", self.settings.ollama.model),
-                    ),
-                    (_, ModelStatus::Unavailable(_)) => (
-                        Color32::from_rgb(200, 50, 50),
-                        "Ollama not reachable".into(),
-                    ),
-                    _ => (Color32::GRAY, "Checking local model…".into()),
-                };
+                let (dot, text) = status(&self.settings, &self.state.models);
                 ui.label(text);
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
@@ -275,101 +260,137 @@ impl BillApp {
             .resizable(false)
             .show(ctx, |ui| {
                 ui.label("Read documents with:");
-                for e in [Engine::Ollama, Engine::SampleReader] {
-                    if ui
-                        .radio_value(&mut self.settings.engine, e, e.label())
-                        .changed()
-                    {
+                for e in [Engine::Ollama, Engine::OpenAiCompatible, Engine::SampleReader] {
+                    if ui.radio_value(&mut self.settings.engine, e, e.label()).changed() {
                         recheck = true;
                     }
                 }
                 ui.separator();
-                ui.add_enabled_ui(self.settings.engine == Engine::Ollama, |ui| {
-                    egui::Grid::new("ollama").num_columns(2).show(ui, |ui| {
-                        ui.label("Ollama address");
-                        if ui
-                            .text_edit_singleline(&mut self.settings.ollama.base_url)
-                            .lost_focus()
-                        {
-                            recheck = true;
-                        }
-                        ui.end_row();
-                        ui.label("Model");
-                        ui.horizontal(|ui| {
-                            let models = match &self.state.models {
-                                ModelStatus::Ready(m) => m.clone(),
-                                _ => vec![],
-                            };
-                            egui::ComboBox::from_id_salt("model")
-                                .selected_text(self.settings.ollama.model.clone())
-                                .show_ui(ui, |ui| {
-                                    for m in models {
-                                        ui.selectable_value(
-                                            &mut self.settings.ollama.model,
-                                            m.clone(),
-                                            m,
-                                        );
-                                    }
-                                });
-                            if ui
-                                .button("↻")
-                                .on_hover_text("Refresh installed models")
-                                .clicked()
-                            {
-                                recheck = true;
-                            }
+                let models = match &self.state.models {
+                    ModelStatus::Ready(m) => m.clone(),
+                    _ => vec![],
+                };
+                match self.settings.engine {
+                    Engine::Ollama => {
+                        let c = &mut self.settings.ollama;
+                        egui::Grid::new("ollama").num_columns(2).show(ui, |ui| {
+                            recheck |= server_rows(ui, "Ollama address", &mut c.base_url, &mut c.model, &models);
+                            ui.label("Context window");
+                            ui.add(egui::DragValue::new(&mut c.num_ctx).range(2048..=131072).speed(512));
+                            ui.end_row();
+                            ui.label("Timeout (s)");
+                            ui.add(egui::DragValue::new(&mut c.timeout_secs).range(30..=3600));
+                            ui.end_row();
                         });
-                        ui.end_row();
-                        ui.label("");
-                        ui.text_edit_singleline(&mut self.settings.ollama.model)
-                            .on_hover_text("Or type a model name");
-                        ui.end_row();
-                        ui.label("Context window");
-                        ui.add(
-                            egui::DragValue::new(&mut self.settings.ollama.num_ctx)
-                                .range(2048..=131072)
-                                .speed(512),
+                    }
+                    Engine::OpenAiCompatible => {
+                        let c = &mut self.settings.openai;
+                        egui::Grid::new("openai").num_columns(2).show(ui, |ui| {
+                            recheck |= server_rows(ui, "Server address", &mut c.base_url, &mut c.model, &models);
+                            ui.label("Timeout (s)");
+                            ui.add(egui::DragValue::new(&mut c.timeout_secs).range(30..=3600));
+                            ui.end_row();
+                        });
+                        ui.label(
+                            RichText::new("e.g. llama.cpp: http://127.0.0.1:8080/v1 · LM Studio: http://127.0.0.1:1234/v1")
+                                .small()
+                                .weak(),
                         );
-                        ui.end_row();
-                        ui.label("Timeout (s)");
-                        ui.add(
-                            egui::DragValue::new(&mut self.settings.ollama.timeout_secs)
-                                .range(30..=3600),
-                        );
-                        ui.end_row();
-                    });
-                    ui.checkbox(
-                        &mut self.settings.save_replies,
-                        "Remember model replies (re-runs are instant)",
-                    );
+                    }
+                    Engine::SampleReader => {
+                        ui.label("Reads only the bundled samples. Choose a local model to read your own documents.");
+                    }
+                }
+                if self.settings.uses_model() {
+                    ui.checkbox(&mut self.settings.save_replies, "Remember model replies (re-runs are instant)");
                     ui.checkbox(
                         &mut self.settings.visit_level_question,
                         "Also ask the model about high office-visit levels (experimental)",
                     )
-                    .on_hover_text(
-                        "The model's judgment, not a calculation. Findings carry no dollar amount.",
-                    );
-                    match &self.state.models {
-                        ModelStatus::Unavailable(e) => {
+                    .on_hover_text("The model's judgment, not a calculation. Findings carry no dollar amount.");
+                    let model = self.settings.model().to_string();
+                    match (&self.state.models, self.settings.engine) {
+                        (ModelStatus::Unavailable(e), engine) => {
                             ui.colored_label(Color32::from_rgb(200, 50, 50), e);
-                            ui.label("Install Ollama from ollama.com, then run for example:");
-                            ui.code(format!("ollama pull {}", self.settings.ollama.model));
+                            if engine == Engine::Ollama {
+                                ui.label("Install Ollama from ollama.com, then run for example:");
+                                ui.code(format!("ollama pull {model}"));
+                            } else {
+                                ui.label("Start your local server, then press ↻.");
+                            }
                         }
-                        ModelStatus::Ready(m) if !m.contains(&self.settings.ollama.model) => {
-                            ui.colored_label(
-                                Color32::from_rgb(220, 120, 0),
-                                "That model isn't installed. Run:",
-                            );
-                            ui.code(format!("ollama pull {}", self.settings.ollama.model));
+                        (ModelStatus::Ready(m), Engine::Ollama) if !m.contains(&model) => {
+                            ui.colored_label(Color32::from_rgb(220, 120, 0), "That model isn't installed. Run:");
+                            ui.code(format!("ollama pull {model}"));
                         }
                         _ => {}
                     }
-                });
+                }
             });
         self.show_settings = open;
         if recheck {
             self.check_models(ctx);
         }
+    }
+}
+
+/// Address and model rows of a settings grid. Returns whether to re-check the server.
+fn server_rows(
+    ui: &mut egui::Ui,
+    label: &str,
+    url: &mut String,
+    model: &mut String,
+    models: &[String],
+) -> bool {
+    let mut recheck = false;
+    ui.label(label);
+    recheck |= ui.text_edit_singleline(url).lost_focus();
+    ui.end_row();
+    ui.label("Model");
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt(label)
+            .selected_text(model.clone())
+            .show_ui(ui, |ui| {
+                for m in models {
+                    ui.selectable_value(model, m.clone(), m);
+                }
+            });
+        recheck |= ui
+            .button("↻")
+            .on_hover_text("Refresh the list of models")
+            .clicked();
+    });
+    ui.end_row();
+    ui.label("");
+    ui.text_edit_singleline(model)
+        .on_hover_text("Or type a model name");
+    ui.end_row();
+    recheck
+}
+
+/// The status dot colour and text for the top bar.
+pub fn status(settings: &Settings, models: &ModelStatus) -> (Color32, String) {
+    let model = settings.model();
+    match (settings.engine, models) {
+        (Engine::SampleReader, _) => (Color32::GOLD, "Demo: sample reader".into()),
+        (_, ModelStatus::Ready(m)) if m.iter().any(|x| x == model) => (
+            Color32::from_rgb(40, 160, 80),
+            format!("Local model: {model}"),
+        ),
+        // Single-model servers often report a different id; any answer means it's up.
+        (Engine::OpenAiCompatible, ModelStatus::Ready(_)) => (
+            Color32::from_rgb(40, 160, 80),
+            "Local server connected".into(),
+        ),
+        (_, ModelStatus::Ready(_)) => (
+            Color32::from_rgb(220, 120, 0),
+            format!("{model} is not installed"),
+        ),
+        (_, ModelStatus::Unavailable(_)) => (
+            Color32::from_rgb(200, 50, 50),
+            "Model server not reachable".into(),
+        ),
+        _ => (Color32::GRAY, "Checking local model…".into()),
     }
 }
 
@@ -572,6 +593,26 @@ mod tests {
     }
 
     #[test]
+    fn status_text_per_engine() {
+        let mut s = Settings::default();
+        s.ollama.model = "m".into();
+        let ready = |v: &[&str]| ModelStatus::Ready(v.iter().map(|x| x.to_string()).collect());
+        assert_eq!(status(&s, &ready(&["m"])).1, "Local model: m");
+        assert_eq!(status(&s, &ready(&["x"])).1, "m is not installed");
+        assert_eq!(
+            status(&s, &ModelStatus::Unavailable("e".into())).1,
+            "Model server not reachable"
+        );
+        s.engine = Engine::OpenAiCompatible;
+        assert_eq!(
+            status(&s, &ready(&["whatever.gguf"])).1,
+            "Local server connected"
+        );
+        s.engine = Engine::SampleReader;
+        assert_eq!(status(&s, &ModelStatus::Unknown).1, "Demo: sample reader");
+    }
+
+    #[test]
     fn command_line_arguments() {
         let parse = |a: &[&str]| Startup::from_args(a.iter().map(|s| s.to_string()));
         assert_eq!(parse(&[]), Ok(Startup::Empty));
@@ -595,6 +636,23 @@ mod tests {
             });
         run_until_idle(&mut h);
         h.get_by_label("Charge for 85025 appears 2 times");
+    }
+
+    #[test]
+    fn settings_switch_engines() {
+        let mut h = harness();
+        h.run_steps(2);
+        h.get_by_label("⚙ Settings").click();
+        h.run_steps(2);
+        h.get_by_label_contains("Reads only the bundled samples");
+        h.get_by_label(Engine::OpenAiCompatible.label()).click();
+        h.run_steps(3);
+        h.get_by_label("Server address");
+        assert_eq!(h.state().settings.engine, Engine::OpenAiCompatible);
+        h.get_by_label(Engine::Ollama.label()).click();
+        h.run_steps(3);
+        h.get_by_label("Ollama address");
+        h.get_by_label("Context window");
     }
 
     #[test]
