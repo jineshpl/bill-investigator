@@ -139,6 +139,11 @@ cargo run --release -p bi-eval -- --engine ollama --model qwen2.5:7b-instruct --
 cargo run --release -p bi-eval -- --engine openai --url http://127.0.0.1:8080/v1
 ```
 
+Measured with a real local model (`qwen2.5:3b-instruct`, CPU only), the
+app went from 22% to 100% recall over four rounds of fixes driven by this
+harness, and scored 100% precision and recall on a held-out corpus. The
+progression is in [docs/eval-results.md](docs/eval-results.md).
+
 `--cache-dir` keeps replies so re-runs are free, `--out report.json` saves
 the details, and `--min-precision` / `--min-recall` turn it into a gate. CI
 runs it against the built-in sample reader, which must score 100%: that
