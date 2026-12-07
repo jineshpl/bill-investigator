@@ -1,15 +1,21 @@
-name: CI
+name: Desktop CI
 
 on:
   push:
     branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop-*.yml"]
   pull_request:
+    paths: ["desktop/**", ".github/workflows/desktop-*.yml"]
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    working-directory: desktop
 
 jobs:
   test:
@@ -21,6 +27,8 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
       - name: OCR tools (exercises the scanned-PDF path)
         run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr poppler-utils
       - run: cargo fmt --all --check
@@ -41,4 +49,6 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
       - run: cargo build --workspace

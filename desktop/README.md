@@ -27,8 +27,11 @@ yourself:
 
 ## Quick start
 
+Commands below run from this `desktop/` folder.
+
 Prebuilt binaries for Linux, macOS (Apple silicon) and Windows are attached
-to each [release](../../releases) (pushing a `v*` tag builds them). To build
+to each [release](https://github.com/jineshpl/bill-investigator/releases)
+(pushing a `desktop-v*` tag builds them). To build
 from source:
 
 1. Install [Rust](https://rustup.rs) (1.85 or newer).

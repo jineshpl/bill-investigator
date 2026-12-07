@@ -1,11 +1,15 @@
-name: Release
+name: Desktop release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["desktop-v*"]
 
 permissions:
   contents: write
+
+defaults:
+  run:
+    working-directory: desktop
 
 jobs:
   build:
@@ -29,6 +33,8 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
       - run: cargo test --workspace
       - run: cargo build --release --target ${{ matrix.target }} -p bill-investigator-desktop
       - name: Package
@@ -45,4 +51,4 @@ jobs:
           fi
       - uses: softprops/action-gh-release@v2
         with:
-          files: bill-investigator-desktop-*.*
+          files: desktop/bill-investigator-desktop-*.*
