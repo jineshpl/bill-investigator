@@ -19,3 +19,4 @@ workspace = true
 
 [dev-dependencies]
 tempfile = "3.27.0"
+bi-core = { path = "../core", features = ["pdfgen"] }

@@ -1,0 +1,124 @@
+# Bill Investigator Desktop
+
+A native desktop app, written in Rust, that reads a medical bill (and the
+insurer's explanation of benefits, if you have one) with a **model running on
+your own computer** and lists the questions worth asking: duplicate charges,
+totals that don't add up, unusual unit counts, a balance higher than the EOB
+says you owe, services the EOB never mentions, and payments that may not have
+been applied.
+
+Documents never leave the machine. Every finding cites the exact text on the
+page it rests on, and nothing the model extracts is trusted until it is found
+on the page.
+
+![Bill Investigator showing two findings for a bill and EOB that disagree](docs/screenshot.png)
+
+*All names and amounts in the bundled samples are made up.*
+
+## Quick start
+
+1. Install [Rust](https://rustup.rs) (1.85 or newer).
+2. Install [Ollama](https://ollama.com) and pull a model that follows JSON schemas well:
+
+   ```sh
+   ollama pull qwen2.5:7b-instruct
+   ```
+
+   Any chat model Ollama serves will work; pick it in **Settings**. Larger
+   models read messy bills more reliably.
+3. Run the app:
+
+   ```sh
+   cargo run --release
+   ```
+
+   Add a bill (PDF with a text layer, `.txt`, or a photo/scan as `.png`/`.jpg`)
+   and press **Investigate**.
+
+No model yet? Choose **Try a sample**, or start a sample directly:
+
+```sh
+cargo run --release -- --sample 2
+```
+
+Samples run through the same verifier and checks. They're read by a small
+built-in reader that understands only the samples' fixed layout, so the app
+can be tried without a model. It refuses any other document.
+
+Reading photos and scans needs [Tesseract](https://github.com/tesseract-ocr/tesseract)
+(`apt install tesseract-ocr`, `brew install tesseract`). On Linux the app needs
+the usual desktop libraries (`libxkbcommon-x11-0`, and `xdg-desktop-portal` for
+file dialogs).
+
+## How it works
+
+```
+files ─▶ ingest ─▶ classify ─▶ extract (per page) ─▶ verify ─▶ checks ─▶ findings
+           │          │               │                  │          │
+       text / PDF   local model   local model,      quote must be  deterministic
+       / OCR        (bill, EOB,   JSON-schema       on the page;   rules over
+                    other)        constrained       values read    verified
+                                  output            from the page  records only
+```
+
+* **Ingest** (`bi-core::ingest`): plain text (form feeds split pages), PDFs
+  with a text layer via `pdf-extract`, images via the Tesseract CLI.
+* **Extraction** (`bi-core::extract`): one request per page to the model, with a
+  hand-written JSON Schema passed as Ollama's `format`, temperature 0. The page
+  number comes from the app, not the model. Parsing is lenient about the small
+  mistakes small models make (`48.0` for `"$48.00"`, `""` for null).
+* **Verification** (`bi-core::verify`): a record counts only if its quoted
+  `source_text` is found on the cited page (exactly, or ≥ 0.9 similar) *and*
+  its amounts, code, modifiers, service date and units are printed in that
+  token-aligned stretch of the page. Values are read from the page, never from
+  the model's quote, so a misread `$148.00` can't confirm itself. Anything
+  unconfirmed is shown as such and never feeds a finding.
+* **Checks** (`bi-core::checks`): plain Rust rules. They lean toward silence:
+  a duplicate must be printed as many times as it's extracted, within one
+  document; totals are summed only when every line verified; bill/EOB
+  comparisons stay quiet when there are several totals blocks or split
+  services. Wording is always "may be worth asking", never an accusation.
+* **Model backend** (`bi-llm`): `OllamaBackend` talks to `/api/chat`, never
+  through an HTTP proxy, with clear errors for "Ollama isn't running" and
+  "model not installed". `CachingBackend` records replies (in the user cache
+  directory) so re-running the same documents is instant.
+* **App** (`bill-investigator-desktop`): [egui](https://github.com/emilk/egui)
+  via eframe. State and background work are toolkit-independent and unit
+  tested; the UI is tested headlessly with `egui_kittest`.
+
+## Workspace
+
+| Crate | What |
+|---|---|
+| `crates/core` (`bi-core`) | Domain model, money and date parsing, ingest, verifier, checks, prompts, pipeline, report export. No UI, no network. |
+| `crates/llm` (`bi-llm`) | Ollama backend and record/replay cache. |
+| `crates/app` | The desktop app, bundled samples, settings. |
+| `samples/` | Synthetic sample documents. |
+
+## Development
+
+```sh
+cargo test --workspace          # all tests; no model, display or network needed
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo fmt --all --check
+```
+
+The tests cover parsing, the verifier (including misread amounts, codes,
+dates and units), every check, extraction mapping, the pipeline with a
+scripted model, the Ollama backend and the full pipeline over HTTP against an
+in-process server, and the UI (click Investigate, see findings and evidence).
+
+## Limitations
+
+* Not tested against every model. Small models miss rows on dense bills;
+  missed rows show up as fewer findings, never as invented ones.
+* PDFs without a text layer (scans) must be saved as images to be read with OCR.
+* The code reference list is a small hand-built subset with typical daily
+  unit maximums, used only to suggest questions.
+
+This is a portfolio project, not legal, medical or financial advice. A finding
+is not proof of an error.
+
+## License
+
+MIT
