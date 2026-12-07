@@ -339,7 +339,7 @@ mod tests {
         assert_eq!(inv.case.documents[0].unread_pages, vec![1]);
         assert_eq!(inv.case.records.len(), 1, "page 2 still read");
         assert_eq!(inv.case.unread_page_count(), 1);
-        assert!(crate::report::summary(&inv.case).contains("1 page couldn't be read"));
+        assert!(crate::report::summary(&inv.case).contains("1 page couldn't be fully read"));
     }
 
     #[test]

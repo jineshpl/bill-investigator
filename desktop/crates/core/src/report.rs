@@ -22,7 +22,7 @@ pub fn summary(case: &Case) -> String {
     let mut caveats = String::new();
     if unread > 0 {
         caveats.push_str(&format!(
-            " {unread} page{} couldn't be read by the model, so the results may be incomplete.",
+            " {unread} page{} couldn't be fully read by the model, so the results may be incomplete.",
             if unread == 1 { "" } else { "s" }
         ));
     }
@@ -107,7 +107,7 @@ pub fn to_markdown(inv: &Investigation) -> String {
     if !unread.is_empty() {
         let _ = writeln!(
             s,
-            "## Pages the model couldn't read\n\n{}\n",
+            "## Pages the model couldn't fully read\n\n{}\n",
             unread.join("\n")
         );
     }
@@ -214,7 +214,7 @@ mod tests {
         let mut i = inv(vec![], true);
         i.case.documents[0].unread_pages = vec![2, 3];
         let s = summary(&i.case);
-        assert!(s.contains("2 pages couldn't be read"), "{s}");
+        assert!(s.contains("2 pages couldn't be fully read"), "{s}");
         assert!(to_markdown(&i).contains("- bill.pdf: page(s) 2, 3"));
         assert_eq!(
             summary(&inv(vec![finding()], true).case),

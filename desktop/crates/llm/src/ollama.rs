@@ -94,6 +94,14 @@ impl OllamaBackend {
     }
 }
 
+/// A transport error: a timeout, or the server not answering at all.
+pub(crate) fn transport(url: &str, secs: u64, e: ureq::Error) -> ModelError {
+    match e {
+        ureq::Error::Timeout(_) => ModelError::Timeout { secs },
+        other => unreachable(url, other),
+    }
+}
+
 pub(crate) fn unreachable(url: &str, e: impl std::fmt::Display) -> ModelError {
     ModelError::Unreachable {
         url: url.into(),
@@ -112,12 +120,12 @@ impl ModelBackend for OllamaBackend {
             .agent
             .post(&url)
             .send_json(self.request_body(req))
-            .map_err(|e| unreachable(&self.config.base_url, e))?;
+            .map_err(|e| transport(&self.config.base_url, self.config.timeout_secs, e))?;
         let status = resp.status().as_u16();
         let text = resp
             .body_mut()
             .read_to_string()
-            .map_err(|e| ModelError::Server(e.to_string()))?;
+            .map_err(|e| transport(&self.config.base_url, self.config.timeout_secs, e))?;
         if status != 200 {
             let msg = serde_json::from_str::<ErrorBody>(&text)
                 .map(|b| b.error)
@@ -265,6 +273,28 @@ mod tests {
         let server = TestServer::start(vec![(500, json!({"error": "out of memory"}).to_string())]);
         let err = backend(&server.url()).complete_json(&req()).unwrap_err();
         assert_eq!(err, ModelError::Server("HTTP 500: out of memory".into()));
+    }
+
+    #[test]
+    fn slow_server_is_a_timeout_not_unreachable() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Accept and hold the connection without answering.
+        let hold = std::thread::spawn(move || {
+            let c = listener.accept();
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            drop(c);
+        });
+        let b = OllamaBackend::new(OllamaConfig {
+            base_url: format!("http://127.0.0.1:{port}"),
+            model: "m".into(),
+            timeout_secs: 1,
+            ..Default::default()
+        });
+        let err = b.complete_json(&req()).unwrap_err();
+        assert_eq!(err, ModelError::Timeout { secs: 1 });
+        assert!(err.to_string().contains("longer than 1 seconds"));
+        hold.join().unwrap();
     }
 
     #[test]

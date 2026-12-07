@@ -44,6 +44,10 @@ pub enum ModelError {
     Unreachable { url: String, reason: String },
     #[error("the model {model} is not installed. Run `ollama pull {model}`")]
     ModelMissing { model: String },
+    #[error(
+        "the model took longer than {secs} seconds to answer. Try a smaller model, or raise the timeout in Settings"
+    )]
+    Timeout { secs: u64 },
     #[error("the model server returned an error: {0}")]
     Server(String),
     #[error("the model's reply was not valid JSON for {task}: {reason}")]
