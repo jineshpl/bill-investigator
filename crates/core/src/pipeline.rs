@@ -7,11 +7,19 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::backend::{ModelBackend, ModelError, Usage};
-use crate::checks::run_checks;
+use crate::checks::visit_level::visit_level_findings;
+use crate::checks::{run_checks, sort_findings};
 use crate::extract::{classify_request, extract_document, parse_kind};
 use crate::ingest::{IngestError, load_document};
 use crate::model::{Case, DocKind, Document};
 use crate::verify::verify_case;
+
+/// Optional parts of an investigation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Options {
+    /// Ask the model whether high office-visit levels are worth asking about.
+    pub visit_level_question: bool,
+}
 
 /// What the pipeline is doing, for progress display.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +28,7 @@ pub enum Stage {
     Classifying { name: String },
     Extracting { name: String, page: u32, pages: u32 },
     Checking,
+    AskingModel,
 }
 
 impl std::fmt::Display for Stage {
@@ -31,6 +40,7 @@ impl std::fmt::Display for Stage {
                 write!(f, "Reading line items in {name} (page {page} of {pages})…")
             }
             Stage::Checking => write!(f, "Checking the numbers…"),
+            Stage::AskingModel => write!(f, "Asking the model about visit levels…"),
         }
     }
 }
@@ -63,12 +73,26 @@ pub struct Investigation {
     pub usage: Usage,
     /// Which model produced the extraction.
     pub backend: String,
+    /// Things the person should know about how the run went.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
-/// Read files from disk, then investigate them.
+/// Read files from disk, then investigate them with default options.
 pub fn investigate_files(
     paths: &[PathBuf],
     backend: &dyn ModelBackend,
+    on_stage: &mut dyn FnMut(Stage),
+    cancel: &AtomicBool,
+) -> Result<Investigation, PipelineError> {
+    investigate_files_with(paths, backend, &Options::default(), on_stage, cancel)
+}
+
+/// Read files from disk, then investigate them.
+pub fn investigate_files_with(
+    paths: &[PathBuf],
+    backend: &dyn ModelBackend,
+    options: &Options,
     on_stage: &mut dyn FnMut(Stage),
     cancel: &AtomicBool,
 ) -> Result<Investigation, PipelineError> {
@@ -82,7 +106,7 @@ pub fn investigate_files(
         on_stage(Stage::Reading { name });
         docs.push(load_document(path, &format!("doc{}", i + 1))?);
     }
-    investigate_documents(docs, backend, on_stage, cancel)
+    investigate_documents_with(docs, backend, options, on_stage, cancel)
 }
 
 fn check(cancel: &AtomicBool) -> Result<(), PipelineError> {
@@ -93,10 +117,21 @@ fn check(cancel: &AtomicBool) -> Result<(), PipelineError> {
     }
 }
 
-/// Investigate documents already in memory.
+/// Investigate documents already in memory with default options.
 pub fn investigate_documents(
+    docs: Vec<Document>,
+    backend: &dyn ModelBackend,
+    on_stage: &mut dyn FnMut(Stage),
+    cancel: &AtomicBool,
+) -> Result<Investigation, PipelineError> {
+    investigate_documents_with(docs, backend, &Options::default(), on_stage, cancel)
+}
+
+/// Investigate documents already in memory.
+pub fn investigate_documents_with(
     mut docs: Vec<Document>,
     backend: &dyn ModelBackend,
+    options: &Options,
     on_stage: &mut dyn FnMut(Stage),
     cancel: &AtomicBool,
 ) -> Result<Investigation, PipelineError> {
@@ -149,10 +184,27 @@ pub fn investigate_documents(
     };
     verify_case(&mut case);
     case.findings = run_checks(&case);
+    let mut notes = vec![];
+    if options.visit_level_question {
+        check(cancel)?;
+        on_stage(Stage::AskingModel);
+        match visit_level_findings(&case, backend) {
+            Ok((found, u)) => {
+                usage += u;
+                case.findings.extend(found);
+                sort_findings(&mut case.findings);
+            }
+            Err(ModelError::Cancelled) => return Err(PipelineError::Cancelled),
+            Err(e) => notes.push(format!(
+                "The optional visit-level question was skipped: {e}"
+            )),
+        }
+    }
     Ok(Investigation {
         case,
         usage,
         backend: backend.name(),
+        notes,
     })
 }
 
@@ -313,6 +365,81 @@ mod tests {
         .unwrap();
         assert_eq!(inv.case.documents[0].kind, DocKind::Unrecognized);
         assert_eq!(inv.case.documents[0].unread_pages, vec![1, 2]);
+    }
+
+    #[test]
+    fn visit_level_option_adds_findings_or_a_note() {
+        struct Judge(bool);
+        impl ModelBackend for Judge {
+            fn name(&self) -> String {
+                "judge".into()
+            }
+            fn complete_json(&self, req: &ModelRequest) -> Result<ModelReply, ModelError> {
+                let json = match req.task.as_str() {
+                    "classify" => json!({"kind": "bill"}),
+                    "visit_level" if self.0 => {
+                        json!({"worth_asking": true, "reason": "Only a blood draw was listed"})
+                    }
+                    "visit_level" => return Err(ModelError::Unsupported("no judging here".into())),
+                    _ => {
+                        json!({"lines": [{"source_text": "10/13/2026 99215 Visit 1 $310.00", "date": "10/13/2026",
+                                 "code": "99215", "units": 1, "charge": "$310.00"}], "header": null})
+                    }
+                };
+                Ok(ModelReply {
+                    json,
+                    usage: Usage {
+                        calls: 1,
+                        ..Default::default()
+                    },
+                })
+            }
+        }
+        let doc = || Document {
+            id: "doc1".into(),
+            name: "b.txt".into(),
+            kind: DocKind::Unrecognized,
+            pages: vec![Page {
+                number: 1,
+                text: "10/13/2026 99215 Visit 1 $310.00".into(),
+            }],
+            unread_pages: vec![],
+        };
+        let on = Options {
+            visit_level_question: true,
+        };
+        let inv = investigate_documents_with(
+            vec![doc()],
+            &Judge(true),
+            &on,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(inv.case.findings.len(), 1);
+        assert_eq!(inv.case.findings[0].rule, "visit_level_question");
+        assert!(inv.notes.is_empty());
+        let off = investigate_documents(
+            vec![doc()],
+            &Judge(true),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(off.case.findings.is_empty(), "off by default");
+        let skipped = investigate_documents_with(
+            vec![doc()],
+            &Judge(false),
+            &on,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(skipped.case.findings.is_empty());
+        assert_eq!(
+            skipped.notes,
+            vec!["The optional visit-level question was skipped: no judging here"]
+        );
     }
 
     #[test]

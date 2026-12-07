@@ -80,6 +80,7 @@ impl BillApp {
                 let ctx = ctx.clone();
                 self.state.start(
                     std::sync::Arc::new(crate::samples::SampleReader),
+                    bi_core::pipeline::Options::default(),
                     move || ctx.request_repaint(),
                 );
             }
@@ -108,8 +109,11 @@ impl BillApp {
     fn start(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
         self.notice = None;
-        self.state
-            .start(self.settings.backend(), move || ctx.request_repaint());
+        self.state.start(
+            self.settings.backend(),
+            self.settings.options(),
+            move || ctx.request_repaint(),
+        );
     }
 
     fn add_files(&mut self, paths: Vec<std::path::PathBuf>) {
@@ -338,6 +342,13 @@ impl BillApp {
                         &mut self.settings.save_replies,
                         "Remember model replies (re-runs are instant)",
                     );
+                    ui.checkbox(
+                        &mut self.settings.visit_level_question,
+                        "Also ask the model about high office-visit levels (experimental)",
+                    )
+                    .on_hover_text(
+                        "The model's judgment, not a calculation. Findings carry no dollar amount.",
+                    );
                     match &self.state.models {
                         ModelStatus::Unavailable(e) => {
                             ui.colored_label(Color32::from_rgb(200, 50, 50), e);
@@ -402,6 +413,9 @@ fn results(ui: &mut egui::Ui, inv: &Investigation) {
         .small()
         .weak(),
     );
+    for note in &inv.notes {
+        ui.label(RichText::new(note).small().italics());
+    }
     ui.add_space(8.0);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])

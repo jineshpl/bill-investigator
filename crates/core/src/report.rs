@@ -131,6 +131,9 @@ pub fn to_markdown(inv: &Investigation) -> String {
         }
         s.push('\n');
     }
+    for note in &inv.notes {
+        let _ = writeln!(s, "*Note: {note}*\n");
+    }
     let _ = writeln!(
         s,
         "---\n\nExtracted locally by {} ({} model calls). {DISCLAIMER}",
@@ -184,6 +187,7 @@ mod tests {
                 calls: 3,
             },
             backend: "Ollama · test".into(),
+            notes: vec![],
         }
     }
 

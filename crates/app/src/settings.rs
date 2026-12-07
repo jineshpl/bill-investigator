@@ -33,6 +33,8 @@ pub struct Settings {
     pub ollama: OllamaConfig,
     /// Keep model replies on disk so re-running the same documents is instant.
     pub save_replies: bool,
+    /// Also ask the model about high office-visit levels (experimental).
+    pub visit_level_question: bool,
 }
 
 impl Default for Settings {
@@ -41,6 +43,7 @@ impl Default for Settings {
             engine: Engine::Ollama,
             ollama: OllamaConfig::default(),
             save_replies: true,
+            visit_level_question: false,
         }
     }
 }
@@ -52,6 +55,12 @@ pub fn replies_dir() -> Option<PathBuf> {
 }
 
 impl Settings {
+    pub fn options(&self) -> bi_core::pipeline::Options {
+        bi_core::pipeline::Options {
+            visit_level_question: self.visit_level_question && self.engine == Engine::Ollama,
+        }
+    }
+
     pub fn backend(&self) -> Arc<dyn ModelBackend> {
         match self.engine {
             Engine::SampleReader => Arc::new(SampleReader),

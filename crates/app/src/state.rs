@@ -8,7 +8,9 @@ use std::thread;
 
 use bi_core::backend::ModelBackend;
 use bi_core::model::Document;
-use bi_core::pipeline::{Investigation, PipelineError, investigate_documents, investigate_files};
+use bi_core::pipeline::{
+    Investigation, Options, PipelineError, investigate_documents_with, investigate_files_with,
+};
 
 use crate::samples::Sample;
 
@@ -129,7 +131,12 @@ impl AppState {
 
     /// Start investigating the inputs on a background thread. `wake` is called
     /// whenever there is news for the UI.
-    pub fn start(&mut self, backend: Arc<dyn ModelBackend>, wake: impl Fn() + Send + 'static) {
+    pub fn start(
+        &mut self,
+        backend: Arc<dyn ModelBackend>,
+        options: Options,
+        wake: impl Fn() + Send + 'static,
+    ) {
         if !self.can_start() {
             return;
         }
@@ -146,8 +153,8 @@ impl AppState {
                 let _ = tx.send(WorkerMsg::Stage(s.to_string()));
                 wake();
             };
-            let result =
-                run(&inputs, backend.as_ref(), &mut on_stage, &cancel).map_err(|e| e.to_string());
+            let result = run(&inputs, backend.as_ref(), &options, &mut on_stage, &cancel)
+                .map_err(|e| e.to_string());
             let _ = tx.send(WorkerMsg::Finished(result));
             wake();
         });
@@ -197,6 +204,7 @@ impl AppState {
 fn run(
     inputs: &[Input],
     backend: &dyn ModelBackend,
+    options: &Options,
     on_stage: &mut dyn FnMut(bi_core::pipeline::Stage),
     cancel: &AtomicBool,
 ) -> Result<Investigation, PipelineError> {
@@ -216,9 +224,9 @@ fn run(
                 Input::Sample(_) => None,
             })
             .collect();
-        investigate_files(&paths, backend, on_stage, cancel)
+        investigate_files_with(&paths, backend, options, on_stage, cancel)
     } else {
-        investigate_documents(samples, backend, on_stage, cancel)
+        investigate_documents_with(samples, backend, options, on_stage, cancel)
     }
 }
 
@@ -257,7 +265,7 @@ mod tests {
     fn sample_runs_to_findings_in_background() {
         let mut s = AppState::default();
         s.load_sample(&SAMPLES[0]);
-        s.start(Arc::new(SampleReader), || {});
+        s.start(Arc::new(SampleReader), Options::default(), || {});
         assert!(s.is_running());
         assert!(!s.can_start(), "no second run while one is going");
         wait(&mut s);
@@ -269,7 +277,7 @@ mod tests {
     fn missing_file_reports_an_error() {
         let mut s = AppState::default();
         s.add_files([PathBuf::from("/definitely/missing/bill.pdf")]);
-        s.start(Arc::new(SampleReader), || {});
+        s.start(Arc::new(SampleReader), Options::default(), || {});
         wait(&mut s);
         let err = s.result.as_ref().unwrap().as_ref().unwrap_err();
         assert!(err.contains("bill.pdf"), "{err}");
@@ -279,7 +287,7 @@ mod tests {
     fn cancel_ends_the_job() {
         let mut s = AppState::default();
         s.load_sample(&SAMPLES[0]);
-        s.start(Arc::new(SampleReader), || {});
+        s.start(Arc::new(SampleReader), Options::default(), || {});
         s.cancel();
         wait(&mut s);
         // Either it finished before the flag was seen, or it was cancelled.

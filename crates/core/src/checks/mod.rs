@@ -6,6 +6,7 @@
 
 mod bill_eob;
 mod bill_only;
+pub mod visit_level;
 
 use rust_decimal::Decimal;
 
@@ -36,6 +37,12 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
 /// Run every check and order findings by severity, then dollar impact.
 pub fn run_checks(case: &Case) -> Vec<Finding> {
     let mut findings: Vec<Finding> = all_checks().iter().flat_map(|c| c.run(case)).collect();
+    sort_findings(&mut findings);
+    findings
+}
+
+/// Most severe first, then largest dollar impact.
+pub fn sort_findings(findings: &mut [Finding]) {
     findings.sort_by(|a, b| {
         b.severity.cmp(&a.severity).then_with(|| {
             b.dollar_impact
@@ -43,7 +50,6 @@ pub fn run_checks(case: &Case) -> Vec<Finding> {
                 .cmp(&a.dollar_impact.unwrap_or_default())
         })
     });
-    findings
 }
 
 pub(crate) fn verified_of(case: &Case, kind: RecordKind) -> Vec<&Record> {

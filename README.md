@@ -7,6 +7,11 @@ totals that don't add up, unusual unit counts, a balance higher than the EOB
 says you owe, services the EOB never mentions, and payments that may not have
 been applied.
 
+It can also draft a letter to the billing office listing each question with
+the text it rests on, and, if you turn it on, ask the model whether a
+high office-visit level looks out of line with the other services that day
+(an experimental, clearly labelled judgment with no dollar amount).
+
 Documents never leave the machine. Every finding cites the exact text on the
 page it rests on, and nothing the model extracts is trusted until it is found
 on the page.
@@ -82,6 +87,12 @@ files ─▶ ingest ─▶ classify ─▶ extract (per page) ─▶ verify ─�
   document; totals are summed only when every line verified; bill/EOB
   comparisons stay quiet when there are several totals blocks or split
   services. Wording is always "may be worth asking", never an accusation.
+* **Letter** (`bi-core::letter`): a draft to the billing office built only
+  from verified findings and their quoted text, with `[placeholders]` for
+  personal details.
+* **Visit-level question** (`bi-core::checks::visit_level`, opt-in): the only
+  model-judged check. Its reason is filtered for accusatory language, it never
+  carries a dollar amount, and if it can't run the results say so.
 * **Model backend** (`bi-llm`): `OllamaBackend` talks to `/api/chat`, never
   through an HTTP proxy, with clear errors for "Ollama isn't running" and
   "model not installed". `CachingBackend` records replies (in the user cache
