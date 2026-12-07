@@ -34,7 +34,7 @@ pub enum IngestError {
     #[error("{name} could not be opened as a PDF: {reason}")]
     BadPdf { name: String, reason: String },
     #[error(
-        "{name} has no text layer (it may be a scan). Save the pages as images to read them with OCR"
+        "{name} has no text layer (it may be a scan). Reading scanned PDFs needs poppler's pdftoppm and Tesseract OCR (e.g. `apt install poppler-utils tesseract-ocr` or `brew install poppler tesseract`)"
     )]
     NoText { name: String },
     #[error("{name} is empty")]
@@ -67,7 +67,11 @@ pub fn load_document(path: &Path, id: &str) -> Result<Document, IngestError> {
         .unwrap_or_default();
     let texts = match ext.as_str() {
         "txt" | "text" => text_pages(&std::fs::read_to_string(path).map_err(io)?),
-        "pdf" => pdf_pages(&std::fs::read(path).map_err(io)?, &name)?,
+        "pdf" => {
+            let mut pages = pdf_pages(&std::fs::read(path).map_err(io)?, &name)?;
+            ocr_blank_pdf_pages(path, &name, &mut pages)?;
+            pages
+        }
         "png" | "jpg" | "jpeg" | "tif" | "tiff" => vec![ocr_image(path, &name)?],
         _ => return Err(IngestError::Unsupported { name }),
     };
@@ -121,11 +125,65 @@ fn pdf_pages(bytes: &[u8], name: &str) -> Result<Vec<String>, IngestError> {
     if pages.is_empty() {
         return Err(IngestError::Empty { name: name.into() });
     }
-    let has_text = |p: &String| p.chars().filter(|c| !c.is_whitespace()).count() >= MIN_PAGE_CHARS;
-    if !pages.iter().any(has_text) {
-        return Err(IngestError::NoText { name: name.into() });
-    }
     Ok(pages)
+}
+
+fn has_text(page: &str) -> bool {
+    page.chars().filter(|c| !c.is_whitespace()).count() >= MIN_PAGE_CHARS
+}
+
+/// OCR the pages of a PDF that have no text layer, when pdftoppm and
+/// Tesseract are installed. Without them, a PDF with no text at all is
+/// refused with install instructions, and a partly scanned PDF keeps its
+/// blank pages (which then read as empty).
+fn ocr_blank_pdf_pages(path: &Path, name: &str, pages: &mut [String]) -> Result<(), IngestError> {
+    let blank: Vec<usize> = (0..pages.len()).filter(|&i| !has_text(&pages[i])).collect();
+    if blank.is_empty() {
+        return Ok(());
+    }
+    let all_blank = blank.len() == pages.len();
+    for i in blank {
+        match ocr_pdf_page(path, name, i as u32 + 1) {
+            Ok(text) => pages[i] = text,
+            Err(IngestError::OcrUnavailable) if all_blank => {
+                return Err(IngestError::NoText { name: name.into() });
+            }
+            Err(IngestError::OcrUnavailable) => return Ok(()),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+fn ocr_pdf_page(path: &Path, name: &str, page: u32) -> Result<String, IngestError> {
+    let failed = |reason: String| IngestError::OcrFailed {
+        name: name.into(),
+        reason,
+    };
+    let dir = tempfile::tempdir().map_err(|e| failed(e.to_string()))?;
+    let n = page.to_string();
+    let out = Command::new("pdftoppm")
+        .args(["-r", "300", "-gray", "-png", "-f", &n, "-l", &n])
+        .arg(path)
+        .arg(dir.path().join("page"))
+        .output()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => IngestError::OcrUnavailable,
+            _ => failed(e.to_string()),
+        })?;
+    if !out.status.success() {
+        return Err(failed(
+            String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        ));
+    }
+    // pdftoppm pads the page number to the width of the page count.
+    let image = std::fs::read_dir(dir.path())
+        .map_err(|e| failed(e.to_string()))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|x| x == "png"))
+        .ok_or_else(|| failed("pdftoppm produced no image".into()))?;
+    ocr_image(&image, name)
 }
 
 fn ocr_image(path: &Path, name: &str) -> Result<String, IngestError> {
@@ -199,6 +257,54 @@ mod tests {
             load_document(&p, "d"),
             Err(IngestError::NoText { .. }) | Err(IngestError::Empty { .. })
         ));
+    }
+
+    fn tools_present() -> bool {
+        ["pdftoppm", "tesseract", "convert"].iter().all(|t| {
+            Command::new(t).arg("-v").output().is_ok()
+                || Command::new(t).arg("--version").output().is_ok()
+        })
+    }
+
+    #[test]
+    fn scanned_pdf_is_read_with_ocr_when_tools_are_installed() {
+        if !tools_present() {
+            eprintln!("skipping: pdftoppm, tesseract or ImageMagick not installed");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let text = write(
+            &dir,
+            "text.pdf",
+            &text_pdf(&["10/13/2026  99213  Office visit  1  $165.00"]),
+        );
+        // Rasterize, then wrap the image in a PDF: a scan with no text layer.
+        let png = dir.path().join("scan");
+        let ok = Command::new("pdftoppm")
+            .args(["-r", "200", "-png", "-singlefile"])
+            .arg(&text)
+            .arg(&png)
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        let scan = dir.path().join("scan.pdf");
+        let made = Command::new("convert")
+            .arg(dir.path().join("scan.png"))
+            .arg(&scan)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            eprintln!("skipping: ImageMagick cannot write PDFs here");
+            return;
+        }
+        let pages = pdf_pages(&std::fs::read(&scan).unwrap(), "scan.pdf").unwrap();
+        assert!(!has_text(&pages[0]), "fixture has no text layer");
+        let d = load_document(&scan, "d").unwrap();
+        let t = &d.pages[0].text;
+        assert!(
+            t.contains("99213") && t.contains("165.00"),
+            "OCR text: {t:?}"
+        );
+        eprintln!("OCR read: {}", t.trim());
     }
 
     #[test]

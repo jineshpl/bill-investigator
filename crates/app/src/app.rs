@@ -166,6 +166,16 @@ impl BillApp {
                 {
                     self.add_files(paths);
                 }
+                if ui
+                    .button("Open results…")
+                    .on_hover_text("Reopen results saved with Export JSON")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Saved results", &["json"])
+                        .pick_file()
+                {
+                    self.notice = self.state.open_saved(&path).err();
+                }
                 ui.menu_button("Try a sample", |ui| {
                     for s in &SAMPLES {
                         if ui.button(s.title).on_hover_text(s.description).clicked() {

@@ -62,8 +62,9 @@ Samples run through the same verifier and checks. They're read by a small
 built-in reader that understands only the samples' fixed layout, so the app
 can be tried without a model. It refuses any other document.
 
-Reading photos and scans needs [Tesseract](https://github.com/tesseract-ocr/tesseract)
-(`apt install tesseract-ocr`, `brew install tesseract`). On Linux the app needs
+Reading photos and scanned PDFs needs [Tesseract](https://github.com/tesseract-ocr/tesseract),
+plus poppler's `pdftoppm` for scanned PDFs (`apt install tesseract-ocr poppler-utils`,
+`brew install tesseract poppler`). On Linux the app needs
 the usual desktop libraries (`libxkbcommon-x11-0`, and `xdg-desktop-portal` for
 file dialogs).
 
@@ -79,7 +80,8 @@ files ─▶ ingest ─▶ classify ─▶ extract (per page) ─▶ verify ─�
 ```
 
 * **Ingest** (`bi-core::ingest`): plain text (form feeds split pages), PDFs
-  with a text layer via `pdf-extract`, images via the Tesseract CLI.
+  with a text layer via `pdf-extract`; scanned PDF pages are rendered with
+  `pdftoppm` and read with Tesseract, as are images.
 * **Extraction** (`bi-core::extract`): one request per page to the model, with a
   hand-written JSON Schema passed as Ollama's `format`, temperature 0. The page
   number comes from the app, not the model. Parsing is lenient about the small
@@ -137,7 +139,6 @@ in-process server, and the UI (click Investigate, see findings and evidence).
 
 * Not tested against every model. Small models miss rows on dense bills;
   missed rows show up as fewer findings, never as invented ones.
-* PDFs without a text layer (scans) must be saved as images to be read with OCR.
 * The code reference list is a small hand-built subset with typical daily
   unit maximums, used only to suggest questions.
 

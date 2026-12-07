@@ -125,6 +125,19 @@ impl AppState {
         }
     }
 
+    /// Show results saved earlier with "Export JSON…".
+    pub fn open_saved(&mut self, path: &std::path::Path) -> Result<(), String> {
+        if self.is_running() {
+            return Err("an investigation is running".into());
+        }
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("couldn't read {}: {e}", path.display()))?;
+        let inv: Investigation = serde_json::from_slice(&bytes)
+            .map_err(|_| format!("{} isn't a saved investigation", path.display()))?;
+        self.result = Some(Ok(inv));
+        Ok(())
+    }
+
     pub fn can_start(&self) -> bool {
         !self.inputs.is_empty() && !self.is_running()
     }
@@ -276,6 +289,30 @@ mod tests {
         wait(&mut s);
         let inv = s.result.as_ref().unwrap().as_ref().unwrap();
         assert!(!inv.case.findings.is_empty());
+    }
+
+    #[test]
+    fn saved_results_reopen() {
+        let mut s = AppState::default();
+        s.load_sample(&SAMPLES[0]);
+        s.start(Arc::new(SampleReader), Options::default(), || {});
+        wait(&mut s);
+        let inv = s.result.clone().unwrap().unwrap();
+        let dir = std::env::temp_dir().join(format!("bi-saved-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("saved.json");
+        std::fs::write(&path, bi_core::report::to_json(&inv)).unwrap();
+        let mut fresh = AppState::default();
+        fresh.open_saved(&path).unwrap();
+        assert_eq!(fresh.result, Some(Ok(inv)));
+        std::fs::write(&path, "{\"not\": \"it\"}").unwrap();
+        assert!(
+            fresh
+                .open_saved(&path)
+                .unwrap_err()
+                .contains("isn't a saved investigation")
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
