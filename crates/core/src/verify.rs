@@ -21,6 +21,38 @@ pub fn normalize(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// [`normalize`], plus for each byte of the result the byte offset in `s` it came from.
+fn normalize_with_map(s: &str) -> (String, Vec<usize>) {
+    let mut out = String::with_capacity(s.len());
+    let mut map = Vec::with_capacity(s.len());
+    for (start, word) in s
+        .split_whitespace()
+        .map(|w| (w.as_ptr() as usize - s.as_ptr() as usize, w))
+    {
+        if !out.is_empty() {
+            out.push(' ');
+            map.push(start);
+        }
+        out.push_str(word);
+        map.extend(start..start + word.len());
+    }
+    (out, map)
+}
+
+/// Where `snippet` appears in `page_text` (the original, unnormalized text),
+/// as a byte range, for highlighting. Same matching as the verifier.
+pub fn locate(page_text: &str, snippet: &str) -> Option<Range<usize>> {
+    let (norm, map) = normalize_with_map(page_text);
+    let w = find_windows(&norm, snippet).into_iter().next()?;
+    if w.is_empty() {
+        return None;
+    }
+    let start = map[w.start];
+    let last = map[w.end - 1];
+    let end = last + page_text[last..].chars().next().map_or(1, char::len_utf8);
+    Some(start..end)
+}
+
 /// Widen a byte range of `text` so it starts and ends on whitespace boundaries.
 fn widen(text: &str, range: Range<usize>) -> Range<usize> {
     let start = text[..range.start].rfind(' ').map_or(0, |i| i + 1);
@@ -407,6 +439,16 @@ mod tests {
             verify_record(&line(page, cbc("$48.00")), &d),
             Verification::Verified
         );
+    }
+
+    #[test]
+    fn locate_maps_back_to_the_original_layout() {
+        let r = locate(PAGE, "10/13/2026 85025 Blood count (CBC) 1 $48.00").unwrap();
+        assert_eq!(&PAGE[r], CBC_ROW);
+        let r = locate("a  b\n  café  $5.00 x", "cafe $5.00").unwrap();
+        assert_eq!(&"a  b\n  café  $5.00 x"[r], "café  $5.00");
+        assert!(locate(PAGE, "nothing like it at all here").is_none());
+        assert!(locate(PAGE, "  ").is_none());
     }
 
     #[test]

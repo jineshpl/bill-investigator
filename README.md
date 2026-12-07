@@ -18,6 +18,11 @@ on the page.
 
 ![Bill Investigator showing two findings for a bill and EOB that disagree](docs/screenshot.png)
 
+Every piece of evidence opens on its page, highlighted, so you can check it
+yourself:
+
+![The bill page with the totals line the finding rests on highlighted](docs/evidence.png)
+
 *All names and amounts in the bundled samples are made up.*
 
 ## Quick start

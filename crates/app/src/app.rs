@@ -53,6 +53,8 @@ pub struct BillApp {
     pub state: AppState,
     pub settings: Settings,
     show_settings: bool,
+    /// Record whose evidence is shown on its page.
+    viewing: Option<String>,
     notice: Option<String>,
 }
 
@@ -92,6 +94,7 @@ impl BillApp {
             state: AppState::default(),
             settings,
             show_settings: false,
+            viewing: None,
             notice: None,
         }
     }
@@ -246,8 +249,9 @@ impl BillApp {
                 ui.label(e);
             }
             Some(Ok(inv)) => {
-                let inv = inv.clone();
-                results(ui, &inv);
+                if let Some(id) = results(ui, inv) {
+                    self.viewing = Some(id);
+                }
             }
         }
     }
@@ -402,8 +406,10 @@ fn severity_color(s: Severity) -> Color32 {
     }
 }
 
-fn results(ui: &mut egui::Ui, inv: &Investigation) {
+/// Draw the results. Returns a record id if "Show on page" was clicked.
+fn results(ui: &mut egui::Ui, inv: &Investigation) -> Option<String> {
     let case = &inv.case;
+    let mut show = None;
     ui.horizontal(|ui| {
         ui.heading("Results");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -442,16 +448,72 @@ fn results(ui: &mut egui::Ui, inv: &Investigation) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             for f in &case.findings {
-                finding_card(ui, case, f);
+                show = show.take().or(finding_card(ui, case, f));
                 ui.add_space(6.0);
             }
             documents_section(ui, case);
             ui.add_space(8.0);
             ui.label(RichText::new(DISCLAIMER).small().weak());
         });
+    show
 }
 
-fn finding_card(ui: &mut egui::Ui, case: &Case, f: &Finding) {
+/// A window with the page text and the record's quoted text highlighted.
+fn page_viewer(ctx: &egui::Context, case: &Case, id: &str) -> bool {
+    let mut open = true;
+    let Some(r) = case.record(id) else {
+        return false;
+    };
+    let Some(doc) = case.document(r.doc_id()) else {
+        return false;
+    };
+    let Some(page) = doc.page(r.source.page) else {
+        return false;
+    };
+    let range = bi_core::verify::locate(&page.text, &r.source.source_text);
+    egui::Window::new(format!("{} — page {}", doc.name, page.number))
+        .id(egui::Id::new("page_viewer"))
+        .open(&mut open)
+        .default_size([720.0, 520.0])
+        .show(ctx, |ui| {
+            if range.is_none() {
+                ui.colored_label(
+                    Color32::from_rgb(215, 130, 20),
+                    "The quoted text wasn't found on this page.",
+                );
+            }
+            let font = egui::FontId::monospace(12.5);
+            let color = ui.visuals().text_color();
+            let plain = egui::TextFormat {
+                font_id: font.clone(),
+                color,
+                ..Default::default()
+            };
+            let marked = egui::TextFormat {
+                font_id: font,
+                color: Color32::BLACK,
+                background: Color32::from_rgb(255, 214, 90),
+                ..Default::default()
+            };
+            let mut job = egui::text::LayoutJob::default();
+            match &range {
+                Some(r) => {
+                    job.append(&page.text[..r.start], 0.0, plain.clone());
+                    job.append(&page.text[r.clone()], 0.0, marked);
+                    job.append(&page.text[r.end..], 0.0, plain);
+                }
+                None => job.append(&page.text, 0.0, plain),
+            }
+            egui::ScrollArea::both().show(ui, |ui| {
+                ui.label(job);
+            });
+        });
+    open
+}
+
+/// Draw one finding. Returns a record id if its "Show on page" was clicked.
+fn finding_card(ui: &mut egui::Ui, case: &Case, f: &Finding) -> Option<String> {
+    let mut show = None;
     egui::Frame::group(ui.style()).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -482,10 +544,14 @@ fn finding_card(ui: &mut egui::Ui, case: &Case, f: &Finding) {
                                 .weak(),
                         );
                         ui.label(RichText::new(r.source.source_text.trim()).monospace());
+                        if ui.small_button("Show on page").clicked() {
+                            show = Some(r.id.clone());
+                        }
                     }
                 }
             });
     });
+    show
 }
 
 fn documents_section(ui: &mut egui::Ui, case: &Case) {
@@ -549,6 +615,11 @@ impl eframe::App for BillApp {
             .default_width(300.0)
             .show(ctx, |ui| self.documents_panel(ui, ctx));
         egui::CentralPanel::default().show(ctx, |ui| self.results_panel(ui));
+        if let (Some(id), Some(Ok(inv))) = (self.viewing.clone(), &self.state.result)
+            && !page_viewer(ctx, &inv.case, &id)
+        {
+            self.viewing = None;
+        }
         if self.show_settings {
             self.settings_window(ctx);
         }
@@ -680,6 +751,10 @@ mod tests {
         h.get_all_by_label("Evidence").next().unwrap().click();
         h.run_steps(3);
         h.get_by_label_contains("Total charges $435.00");
+        h.get_all_by_label("Show on page").next().unwrap().click();
+        h.run_steps(3);
+        h.get_by_label_contains("bill-vs-eob-bill.txt — page 1");
+        h.get_by_label_contains("LAKESIDE MEDICAL GROUP");
     }
 
     #[test]
