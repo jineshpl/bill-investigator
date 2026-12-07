@@ -1,0 +1,44 @@
+code,code_type,short_description,max_units_per_day
+99202,CPT,new patient office visit - straightforward,1
+99203,CPT,new patient office visit - low complexity,1
+99204,CPT,new patient office visit - moderate complexity,1
+99205,CPT,new patient office visit - high complexity,1
+99211,CPT,established patient brief office visit,1
+99212,CPT,established patient office visit - straightforward,1
+99213,CPT,established patient office visit - low complexity,1
+99214,CPT,established patient office visit - moderate complexity,1
+99215,CPT,established patient office visit - high complexity,1
+99281,CPT,emergency department visit - minimal,1
+99283,CPT,emergency department visit - moderate,1
+99285,CPT,emergency department visit - high,1
+99391,CPT,preventive visit infant,1
+99395,CPT,preventive visit adult 18-39,1
+99396,CPT,preventive visit adult 40-64,1
+73560,CPT,knee x-ray 1-2 views,1
+73610,CPT,ankle x-ray 3 or more views,1
+71046,CPT,chest x-ray 2 views,1
+72100,CPT,lower spine x-ray 2-3 views,1
+74177,CPT,abdomen and pelvis CT with contrast,1
+70450,CPT,head CT without contrast,1
+80048,CPT,basic metabolic panel,1
+80053,CPT,comprehensive metabolic panel,1
+80061,CPT,lipid panel,1
+81001,CPT,urinalysis with microscopy,1
+83036,CPT,hemoglobin A1c test,1
+84443,CPT,thyroid stimulating hormone test,1
+85025,CPT,complete blood count with differential,1
+85610,CPT,prothrombin time test,1
+36415,CPT,routine venipuncture blood draw,1
+96372,CPT,therapeutic injection under the skin or into muscle,4
+96374,CPT,IV push single drug,1
+93000,CPT,electrocardiogram with interpretation,1
+90471,CPT,immunization administration first vaccine,1
+90472,CPT,immunization administration each additional vaccine,4
+90686,CPT,flu vaccine,1
+97110,CPT,therapeutic exercise each 15 minutes,4
+97140,CPT,manual therapy each 15 minutes,4
+J1100,HCPCS,dexamethasone injection 1 mg,10
+J3301,HCPCS,triamcinolone injection 10 mg,10
+J0696,HCPCS,ceftriaxone injection 250 mg,8
+J7030,HCPCS,normal saline 1000 cc,4
+A4550,HCPCS,surgical tray,1
