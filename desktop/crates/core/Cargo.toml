@@ -1,0 +1,29 @@
+[package]
+name = "bi-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["serde", "std"] }
+pdf-extract = "0.12.1"
+lopdf = { version = "0.42.0", optional = true }
+regex = "1.13.2"
+rust_decimal = { version = "1.43.0", features = ["serde-with-str"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+strsim = "0.11.1"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+
+[features]
+# Writes simple text PDFs (used by tests and the sample generator).
+pdfgen = ["dep:lopdf"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+lopdf = "0.42.0"
+rust_decimal_macros = "1.40.0"
