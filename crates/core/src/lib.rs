@@ -1,5 +1,6 @@
 //! Core of Bill Investigator: domain model, grounding verifier, checks and pipeline.
 
+pub mod backend;
 pub mod checks;
 pub mod dates;
 pub mod ingest;
