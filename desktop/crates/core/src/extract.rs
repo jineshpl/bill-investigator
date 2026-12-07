@@ -7,9 +7,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::backend::{ModelBackend, ModelError, ModelRequest, Usage};
+use crate::dates::parse_date;
 use crate::model::{
     DocKind, Document, HeaderData, LineData, Record, RecordData, RecordKind, SourceRef,
 };
+use crate::money::money_tokens;
 
 const CLASSIFY_SYSTEM: &str = "You sort documents. Answer only with JSON that matches the schema.";
 
@@ -113,6 +115,29 @@ fn header_schema(kind: DocKind) -> Value {
 }
 
 pub fn extract_request(doc: &Document, page: u32) -> ModelRequest {
+    extract_request_with_hint(doc, page, None)
+}
+
+/// Lines on a page that look like service rows: they start with a date and
+/// print a money amount, and aren't payments, adjustments or totals.
+pub fn printed_rows(text: &str) -> usize {
+    text.lines()
+        .filter(|l| {
+            let t = l.trim_start();
+            let lower = t.to_ascii_lowercase();
+            t.split_whitespace()
+                .next()
+                .is_some_and(|w| parse_date(w).is_some())
+                && !money_tokens(t).is_empty()
+                && !["payment", "adjustment", "total", "balance forward"]
+                    .iter()
+                    .any(|w| lower.contains(w))
+        })
+        .count()
+}
+
+/// [`extract_request`], optionally telling the model what its last answer missed.
+pub fn extract_request_with_hint(doc: &Document, page: u32, hint: Option<&str>) -> ModelRequest {
     let kind = doc.kind;
     let what = match kind {
         DocKind::Eob => {
@@ -140,13 +165,14 @@ pub fn extract_request(doc: &Document, page: u32) -> ModelRequest {
         ),
         system: EXTRACT_SYSTEM.into(),
         prompt: format!(
-            "This is page {page} of {}. {RULES}{}\n\n<page>\n{text}\n</page>",
+            "This is page {page} of {}. {RULES}{}{}\n\n<page>\n{text}\n</page>",
             what,
             if kind == DocKind::Bill {
                 "\n- \"is_itemized\": true if the bill lists individual services with codes or amounts, false if it only shows totals."
             } else {
                 ""
-            }
+            },
+            hint.unwrap_or_default()
         ),
         schema,
     }
@@ -299,10 +325,15 @@ pub fn parse_page(doc: &Document, page: u32, reply: &Value) -> Result<PageRecord
             DocKind::Bill => Some(out.is_itemized.unwrap_or(true) || !rec.lines.is_empty()),
             _ => None,
         };
+        // An account or claim number is short and prints no amounts; anything
+        // else is the model putting the wrong text in the field.
+        let account = h
+            .account_or_claim
+            .filter(|a| a.chars().count() <= 40 && money_tokens(a).is_empty());
         rec.header = Some((
             src(h.source_text),
             HeaderData {
-                account_or_claim: h.account_or_claim,
+                account_or_claim: account,
                 total_charges: h.total_charges,
                 adjustments: h.adjustments,
                 payments: h.payments,
@@ -337,13 +368,38 @@ pub fn extract_document(
         if page.text.trim().is_empty() {
             continue;
         }
-        let parsed = match backend.complete_json(&extract_request(doc, page.number)) {
+        let mut ask = |hint: Option<&str>| match backend.complete_json(&extract_request_with_hint(
+            doc,
+            page.number,
+            hint,
+        )) {
             Ok(reply) => {
                 out.usage += reply.usage;
                 parse_page(doc, page.number, &reply.json)
             }
             Err(e) => Err(e),
         };
+        let mut parsed = ask(None);
+        // Small models sometimes drop rows, often the last one. Ask once more,
+        // and if rows are still missing, mark the page as not fully read so the
+        // checks that need every row stay silent rather than guess.
+        let printed = printed_rows(&page.text);
+        if let Ok(p) = &parsed
+            && p.lines.len() < printed
+        {
+            let hint = format!(
+                "\n- This page prints {printed} service rows, but your previous answer listed {}. List every service row.",
+                p.lines.len()
+            );
+            if let Ok(again) = ask(Some(&hint))
+                && again.lines.len() > parsed.as_ref().map_or(0, |p| p.lines.len())
+            {
+                parsed = Ok(again);
+            }
+        }
+        if parsed.as_ref().is_ok_and(|p| p.lines.len() < printed) {
+            out.unread_pages.push(page.number);
+        }
         let parsed = match parsed {
             Ok(p) => p,
             Err(ModelError::BadOutput { .. }) => {
@@ -452,13 +508,24 @@ mod tests {
                 .is_none(),
             "empty totals = none"
         );
-        let named = json!({"lines": [], "totals": {"source_text": "Total $5.00", "total_charges": "$5.00"}});
-        assert!(
-            parse_page(&doc(DocKind::Bill), 1, &named)
-                .unwrap()
-                .header
-                .is_some()
+        let named = json!({"lines": [], "totals": {"source_text": "Total $5.00", "total_charges": "$5.00",
+            "account_or_claim": "Total charges $5.00  Balance due $5.00"}});
+        let h = parse_page(&doc(DocKind::Bill), 1, &named)
+            .unwrap()
+            .header
+            .unwrap()
+            .1;
+        assert_eq!(
+            h.account_or_claim, None,
+            "a totals line is not an account number"
         );
+        let ok = json!({"lines": [], "totals": {"source_text": "Total $5.00", "account_or_claim": "SAMPLE-2002"}});
+        let h = parse_page(&doc(DocKind::Bill), 1, &ok)
+            .unwrap()
+            .header
+            .unwrap()
+            .1;
+        assert_eq!(h.account_or_claim.as_deref(), Some("SAMPLE-2002"));
         let (src, l) = &p.lines[0];
         assert_eq!(src.page, 1);
         assert_eq!(l.units, Some(1));
@@ -488,6 +555,62 @@ mod tests {
         assert_eq!(p.lines[0].1.modifiers, vec!["RT"]);
         assert_eq!(p.lines[1].1.units, None);
         assert_eq!(p.lines[1].1.modifiers, vec!["LT", "59"]);
+    }
+
+    #[test]
+    fn printed_rows_counts_service_rows_only() {
+        let page = "Statement date: 12/01/2026\nDate  Code  Charge\n10/13/2026  85025  CBC  1  $48.00\n\
+                    10/13/2026  36415  Draw  1  $15.00\n10/20/2026  Payment - thank you  ($50.00)\n\
+                    Total charges $63.00";
+        assert_eq!(printed_rows(page), 2);
+    }
+
+    #[test]
+    fn missing_rows_trigger_one_retry_then_mark_the_page() {
+        use crate::backend::ModelReply;
+        use std::sync::Mutex;
+        struct Forgetful(Mutex<Vec<String>>, bool);
+        impl ModelBackend for Forgetful {
+            fn name(&self) -> String {
+                "f".into()
+            }
+            fn complete_json(&self, req: &ModelRequest) -> Result<ModelReply, ModelError> {
+                self.0.lock().unwrap().push(req.prompt.clone());
+                let retry = req.prompt.contains("your previous answer listed");
+                let row = |t: &str| json!({"source_text": t, "code": t.split_whitespace().nth(1), "charge": "$1.00"});
+                let lines = if retry && self.1 {
+                    vec![
+                        row("10/13/2026 11111 a 1 $1.00"),
+                        row("10/13/2026 22222 b 1 $1.00"),
+                    ]
+                } else {
+                    vec![row("10/13/2026 11111 a 1 $1.00")]
+                };
+                Ok(ModelReply {
+                    json: json!({"lines": lines, "totals": {"source_text": ""}}),
+                    usage: Usage::default(),
+                })
+            }
+        }
+        let mut d = doc(DocKind::Bill);
+        d.pages[0].text = "10/13/2026 11111 a 1 $1.00\n10/13/2026 22222 b 1 $1.00".into();
+        let fixed = Forgetful(Mutex::new(vec![]), true);
+        let out = extract_document(&d, &fixed, |_, _| Ok(())).unwrap();
+        assert_eq!(out.records.len(), 2, "retry recovered the row");
+        assert!(out.unread_pages.is_empty());
+        assert!(
+            fixed.0.lock().unwrap()[1]
+                .contains("prints 2 service rows, but your previous answer listed 1")
+        );
+        let stubborn = Forgetful(Mutex::new(vec![]), false);
+        let out = extract_document(&d, &stubborn, |_, _| Ok(())).unwrap();
+        assert_eq!(out.records.len(), 1);
+        assert_eq!(
+            out.unread_pages,
+            vec![1],
+            "still missing a row: not fully read"
+        );
+        assert_eq!(stubborn.0.lock().unwrap().len(), 2, "exactly one retry");
     }
 
     #[test]

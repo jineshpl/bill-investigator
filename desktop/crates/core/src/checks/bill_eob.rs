@@ -16,6 +16,9 @@ use crate::money::{format_money, parse_money};
 pub enum MatchMethod {
     /// Same service date, code and modifiers.
     DateCode,
+    /// Same code and modifiers where one side prints no date (many EOBs
+    /// print the date once per claim, not per row).
+    CodeUndated,
     /// Same service date and billed amount; used only when a side has no code.
     DateAmount,
     None,
@@ -66,6 +69,13 @@ fn by_date_code(bill: &Record, eob: &Record) -> bool {
         && same_day(bill, eob)
 }
 
+fn by_code_undated(bill: &Record, eob: &Record) -> bool {
+    (day(bill).is_none() || day(eob).is_none())
+        && code(bill).is_some()
+        && code(bill) == code(eob)
+        && mods(bill) == mods(eob)
+}
+
 fn by_date_amount(bill: &Record, eob: &Record) -> bool {
     // Both coded: a conflict in code or modifiers never falls back to amounts.
     if code(bill).is_some() && code(eob).is_some() {
@@ -82,8 +92,9 @@ type MatchPred = fn(&Record, &Record) -> bool;
 pub fn match_lines<'a>(bill_lines: &[&'a Record], eob_lines: &[&'a Record]) -> Vec<LineMatch<'a>> {
     let mut used = vec![false; eob_lines.len()];
     let mut out: Vec<Option<LineMatch<'a>>> = vec![None; bill_lines.len()];
-    let passes: [(MatchMethod, MatchPred); 2] = [
+    let passes: [(MatchMethod, MatchPred); 3] = [
         (MatchMethod::DateCode, by_date_code),
+        (MatchMethod::CodeUndated, by_code_undated),
         (MatchMethod::DateAmount, by_date_amount),
     ];
     for (method, pred) in passes {
@@ -242,7 +253,11 @@ impl Check for BilledNotOnEob {
             .filter(|m| {
                 let k = key(m.bill);
                 // No date to compare, or an EOB line covers this date and code (split or combined).
-                k.0.is_some() && !eob_lines.iter().any(|e| key(e) == k)
+                // An undated EOB row with the same code may be this service, too.
+                k.0.is_some()
+                    && !eob_lines
+                        .iter()
+                        .any(|e| key(e) == k || (day(e).is_none() && code(e) == k.1))
             })
             .map(|m| {
                 let line = m.bill.line();
@@ -448,6 +463,43 @@ mod tests {
         let eob = case.documents.iter_mut().find(|d| d.id == "eob").unwrap();
         eob.unread_pages = vec![2];
         assert!(BilledNotOnEob.run(&case).is_empty());
+    }
+
+    #[test]
+    fn undated_eob_rows_match_by_code() {
+        let mut case = case_with(
+            &[
+                row("10/13/2026", "99213", 1, "$165.00"),
+                row("10/13/2026", "36415", 1, "$15.00"),
+            ],
+            bill_header("$180.00", "(65.00)", "$100.00", "$15.00"),
+            &[
+                eob_row("10/13/2026", "99213", "$165.00", "$0.00"),
+                eob_row("10/13/2026", "36415", "$15.00", "$15.00"),
+            ],
+            eob_header("$180.00", "$100.00", "$15.00"),
+        );
+        // The model read the EOB rows without their dates.
+        for r in case
+            .records
+            .iter_mut()
+            .filter(|r| r.kind == RecordKind::EobLine)
+        {
+            if let crate::model::RecordData::Line(l) = &mut r.data {
+                l.date = None;
+            }
+        }
+        let bills = all_of(&case, RecordKind::BillLine);
+        let eobs = all_of(&case, RecordKind::EobLine);
+        assert!(
+            match_lines(&bills, &eobs)
+                .iter()
+                .all(|m| m.method == MatchMethod::CodeUndated)
+        );
+        assert!(
+            BilledNotOnEob.run(&case).is_empty(),
+            "no false 'not on EOB'"
+        );
     }
 
     #[test]

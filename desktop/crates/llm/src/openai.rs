@@ -10,7 +10,7 @@ use bi_core::backend::{ModelBackend, ModelError, ModelReply, ModelRequest, Usage
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::ollama::{agent, base, unreachable};
+use crate::ollama::{agent, base, transport, unreachable};
 
 pub const DEFAULT_URL: &str = "http://127.0.0.1:8080/v1";
 
@@ -103,6 +103,7 @@ impl ModelBackend for OpenAiBackend {
                 {"role": "user", "content": req.prompt},
             ],
             "temperature": 0,
+            "max_tokens": crate::ollama::MAX_OUTPUT_TOKENS,
             "stream": false,
             "response_format": {
                 "type": "json_schema",
@@ -113,12 +114,12 @@ impl ModelBackend for OpenAiBackend {
             .agent
             .post(&url)
             .send_json(body)
-            .map_err(|e| unreachable(&self.config.base_url, e))?;
+            .map_err(|e| transport(&self.config.base_url, self.config.timeout_secs, e))?;
         let status = resp.status().as_u16();
         let text = resp
             .body_mut()
             .read_to_string()
-            .map_err(|e| ModelError::Server(e.to_string()))?;
+            .map_err(|e| transport(&self.config.base_url, self.config.timeout_secs, e))?;
         if status != 200 {
             return Err(ModelError::Server(format!(
                 "HTTP {status}: {}",
@@ -240,6 +241,7 @@ mod tests {
             json!({"type": "object"})
         );
         assert_eq!(body["model"], "qwen");
+        assert_eq!(body["max_tokens"], crate::ollama::MAX_OUTPUT_TOKENS);
     }
 
     #[test]

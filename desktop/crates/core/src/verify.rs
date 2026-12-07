@@ -233,6 +233,36 @@ pub fn verify_case(case: &mut Case) {
             None => Verification::Unverified(format!("document {doc_id} is not loaded")),
         };
         case.records[i].verification = v;
+        fill_date_from_row(case, i);
+    }
+}
+
+/// A verified line with no date takes the date its printed row shows, when
+/// the row shows exactly one. Read from the page, never guessed: models often
+/// leave the date out of a row they otherwise read correctly.
+fn fill_date_from_row(case: &mut Case, i: usize) {
+    let r = &case.records[i];
+    if !r.is_verified() || r.line().is_none_or(|l| l.date.is_some()) {
+        return;
+    }
+    let Some(page) = case
+        .document(r.doc_id())
+        .and_then(|d| d.page(r.source.page))
+    else {
+        return;
+    };
+    let date = line_windows(&page.text, &r.source.source_text)
+        .into_iter()
+        .find(|(_, text)| window_problem(r, text).is_none())
+        .and_then(|(_, text)| {
+            let mut found = crate::dates::printed_dates(&text);
+            found.dedup_by(|a, b| a.1 == b.1);
+            (found.len() == 1).then(|| found.remove(0).0)
+        });
+    if let Some(date) = date
+        && let RecordData::Line(l) = &mut case.records[i].data
+    {
+        l.date = Some(date);
     }
 }
 
@@ -486,6 +516,38 @@ mod tests {
         assert_eq!(&"a  b\n  café  $5.00 x"[r], "café  $5.00");
         assert!(locate(PAGE, "nothing like it at all here").is_none());
         assert!(locate(PAGE, "  ").is_none());
+    }
+
+    #[test]
+    fn missing_date_is_read_from_the_verified_row() {
+        let mut undated = cbc("$48.00");
+        undated.date = None;
+        let mut case = Case {
+            documents: vec![doc()],
+            records: vec![line(CBC_ROW, undated.clone())],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(case.records[0].is_verified());
+        assert_eq!(
+            case.records[0].line().unwrap().date.as_deref(),
+            Some("10/13/2026")
+        );
+        // A row printing two different dates is ambiguous: left empty.
+        let two = "10/13/2026 10/14/2026 85025 CBC 1 $48.00";
+        let mut case = Case {
+            documents: vec![Document {
+                pages: vec![Page {
+                    number: 1,
+                    text: two.into(),
+                }],
+                ..doc()
+            }],
+            records: vec![line(two, undated)],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert_eq!(case.records[0].line().unwrap().date, None);
     }
 
     #[test]
