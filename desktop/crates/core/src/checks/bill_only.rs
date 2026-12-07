@@ -10,7 +10,7 @@ use crate::dates::parse_date;
 use crate::model::{Case, Finding, Record, RecordKind, Severity};
 use crate::money::{format_money, money_tokens, parse_money};
 use crate::reference;
-use crate::verify::{find_windows, normalize, window_problem};
+use crate::verify::{line_windows, window_problem};
 
 /// Same code, modifiers, date and charge on two or more rows of one bill.
 ///
@@ -86,13 +86,11 @@ fn printed_times(case: &Case, lines: &[&Record], charge: Decimal) -> usize {
     let amount = charge.abs();
     let mut count = 0;
     for page in doc.pages.iter().filter(|p| pages.contains(&p.number)) {
-        let norm = normalize(&page.text);
         let mut windows: BTreeSet<(usize, usize)> = BTreeSet::new();
         for r in lines {
-            for w in find_windows(&norm, &r.source.source_text) {
-                let text = &norm[w.clone()];
-                let prints_charge = money_tokens(text).iter().any(|v| v.abs() == amount);
-                if prints_charge && lines.iter().any(|l| window_problem(l, text).is_none()) {
+            for (w, text) in line_windows(&page.text, &r.source.source_text) {
+                let prints_charge = money_tokens(&text).iter().any(|v| v.abs() == amount);
+                if prints_charge && lines.iter().any(|l| window_problem(l, &text).is_none()) {
                     windows.insert((w.start, w.end));
                 }
             }

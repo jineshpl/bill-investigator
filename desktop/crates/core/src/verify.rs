@@ -39,6 +39,14 @@ fn normalize_with_map(s: &str) -> (String, Vec<usize>) {
     (out, map)
 }
 
+/// The end (exclusive) of the character containing byte `last` of `text`.
+fn original_end(text: &str, mut last: usize) -> usize {
+    while !text.is_char_boundary(last) {
+        last -= 1;
+    }
+    last + text[last..].chars().next().map_or(1, char::len_utf8)
+}
+
 /// Where `snippet` appears in `page_text` (the original, unnormalized text),
 /// as a byte range, for highlighting. Same matching as the verifier.
 pub fn locate(page_text: &str, snippet: &str) -> Option<Range<usize>> {
@@ -48,9 +56,34 @@ pub fn locate(page_text: &str, snippet: &str) -> Option<Range<usize>> {
         return None;
     }
     let start = map[w.start];
-    let last = map[w.end - 1];
-    let end = last + page_text[last..].chars().next().map_or(1, char::len_utf8);
+    let end = original_end(page_text, map[w.end - 1]);
     Some(start..end)
+}
+
+/// Each place `snippet` appears on the page, widened to the whole printed
+/// line(s) it sits on: the byte range in the original `page_text` and that
+/// stretch, normalized. A record's facts must all be printed on those lines,
+/// so a quote that leaves out part of its row still verifies against the row,
+/// and nothing can verify against text elsewhere on the page.
+pub fn line_windows(page_text: &str, snippet: &str) -> Vec<(Range<usize>, String)> {
+    let (norm, map) = normalize_with_map(page_text);
+    let mut out: Vec<(Range<usize>, String)> = vec![];
+    for w in find_windows(&norm, snippet) {
+        if w.is_empty() {
+            continue;
+        }
+        let start = map[w.start];
+        let end = original_end(page_text, map[w.end - 1]);
+        let line_start = page_text[..start].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = page_text[end..]
+            .find('\n')
+            .map_or(page_text.len(), |i| end + i);
+        let range = line_start..line_end;
+        if !out.iter().any(|(r, _)| *r == range) {
+            out.push((range.clone(), normalize(&page_text[range])));
+        }
+    }
+    out
 }
 
 /// Widen a byte range of `text` so it starts and ends on whitespace boundaries.
@@ -177,14 +210,13 @@ pub fn verify_record(record: &Record, doc: &Document) -> Verification {
     let Some(page) = doc.page(record.source.page) else {
         return Verification::Unverified(format!("page {} does not exist", record.source.page));
     };
-    let page_norm = normalize(&page.text);
-    let windows = find_windows(&page_norm, &record.source.source_text);
+    let windows = line_windows(&page.text, &record.source.source_text);
     if windows.is_empty() {
         return Verification::Unverified("the quoted text is not on the page".into());
     }
     let mut last_problem = String::new();
-    for w in windows {
-        match window_problem(record, &page_norm[w]) {
+    for (_, text) in windows {
+        match window_problem(record, &text) {
             None => return Verification::Verified,
             Some(p) => last_problem = p,
         }
@@ -361,11 +393,16 @@ mod tests {
     }
 
     #[test]
-    fn bare_amount_quote_does_not_verify_a_line() {
-        let r = line("$48.00", cbc("$48.00"));
-        // The window is just "$48.00": the code and date are not in it.
+    fn partial_quote_verifies_only_against_its_own_printed_row() {
+        // The model left the date out of its quote: the row still prints it.
+        let r = line("85025  Blood count (CBC)    1      $48.00", cbc("$48.00"));
+        assert_eq!(verify_record(&r, &doc()), Verification::Verified);
+        // A bare amount is checked against the row it sits on: a code from
+        // another row doesn't verify.
+        let mut other = cbc("$48.00");
+        other.code = Some("99213".into());
         assert!(matches!(
-            verify_record(&r, &doc()),
+            verify_record(&line("$48.00", other), &doc()),
             Verification::Unverified(_)
         ));
     }
