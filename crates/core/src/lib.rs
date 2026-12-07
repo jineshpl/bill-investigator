@@ -13,4 +13,5 @@ pub mod pdfgen;
 pub mod pipeline;
 pub mod reference;
 pub mod report;
+pub mod sample_reader;
 pub mod verify;

@@ -120,7 +120,26 @@ files ─▶ ingest ─▶ classify ─▶ extract (per page) ─▶ verify ─�
 | `crates/core` (`bi-core`) | Domain model, money and date parsing, ingest, verifier, checks, prompts, pipeline, report export. No UI, no network. |
 | `crates/llm` (`bi-llm`) | Ollama backend and record/replay cache. |
 | `crates/app` | The desktop app, bundled samples, settings. |
+| `crates/eval` (`bi-eval`) | Synthetic corpus with planted errors and a scorer for comparing local models. |
 | `samples/` | Synthetic sample documents. |
+
+## Which local model is good enough?
+
+`bi-eval` scores any local model on a synthetic corpus of bills and EOBs
+with known planted errors (duplicates, wrong totals, unusual units, balances
+above the EOB, services missing from the EOB, and clean controls), and
+reports per-rule precision and recall, how many extracted items verified,
+and time per case:
+
+```sh
+cargo run --release -p bi-eval -- --engine ollama --model qwen2.5:7b-instruct --format pdf
+cargo run --release -p bi-eval -- --engine openai --url http://127.0.0.1:8080/v1
+```
+
+`--cache-dir` keeps replies so re-runs are free, `--out report.json` saves
+the details, and `--min-precision` / `--min-recall` turn it into a gate. CI
+runs it against the built-in sample reader, which must score 100%: that
+checks the corpus labels and the whole pipeline, including PDF extraction.
 
 ## Development
 
