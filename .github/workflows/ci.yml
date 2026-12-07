@@ -1,8 +1,10 @@
-name: CI
+name: Python CI
 
 on:
   push:
+    paths-ignore: ["desktop/**", ".github/workflows/desktop-*.yml"]
   pull_request:
+    paths-ignore: ["desktop/**", ".github/workflows/desktop-*.yml"]
 
 jobs:
   test:
