@@ -428,3 +428,136 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod robustness {
+    use super::*;
+    use crate::model::{DocKind, LineData, Page, RecordKind, SourceRef};
+
+    /// Small deterministic PRNG so the test needs no extra crates.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn text(&mut self, len: usize) -> String {
+            const PIECES: &[&str] = &[
+                "$",
+                "48.00",
+                " ",
+                "  ",
+                "\n",
+                "85025",
+                "10/13/2026",
+                "é",
+                "€",
+                "日本",
+                "🙂",
+                "(",
+                ")",
+                "-RT",
+                "1",
+                ",",
+                ".",
+                "Total",
+                "\t",
+                "ß",
+                "İ",
+            ];
+            (0..len)
+                .map(|_| PIECES[(self.next() % PIECES.len() as u64) as usize])
+                .collect()
+        }
+    }
+
+    #[test]
+    fn arbitrary_unicode_never_panics() {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        for _ in 0..2000 {
+            let page = rng.text(60);
+            let start = (rng.next() % 40) as usize;
+            let snippet: String =
+                page.chars().skip(start).take(12).collect::<String>() + &rng.text(2);
+            let doc = Document {
+                id: "d".into(),
+                name: "d".into(),
+                kind: DocKind::Bill,
+                pages: vec![Page {
+                    number: 1,
+                    text: page,
+                }],
+                unread_pages: vec![],
+            };
+            let rec = Record::new(
+                RecordKind::BillLine,
+                0,
+                SourceRef {
+                    doc_id: "d".into(),
+                    page: 1,
+                    source_text: snippet,
+                },
+                RecordData::Line(LineData {
+                    date: Some(rng.text(2)),
+                    code: Some(rng.text(1)),
+                    units: Some(1),
+                    charge: Some(rng.text(2)),
+                    ..Default::default()
+                }),
+            );
+            let _ = verify_record(&rec, &doc);
+        }
+    }
+
+    #[test]
+    fn fuzzy_search_on_a_long_page_is_fast_enough() {
+        let row = |i: usize| {
+            format!(
+                "10/{:02}/2026  8{i:04}  Some service description here  1  ${i}.00\n",
+                i % 28 + 1
+            )
+        };
+        let page: String = (0..120).map(row).collect();
+        assert!(page.len() > 7000);
+        let doc = Document {
+            id: "d".into(),
+            name: "d".into(),
+            kind: DocKind::Bill,
+            pages: vec![Page {
+                number: 1,
+                text: page,
+            }],
+            unread_pages: vec![],
+        };
+        // Absent from the page: forces the full fuzzy scan.
+        let rec = Record::new(
+            RecordKind::BillLine,
+            0,
+            SourceRef {
+                doc_id: "d".into(),
+                page: 1,
+                source_text: "11/30/2026  99999  Nothing like this at all  9  $999.99".into(),
+            },
+            RecordData::Line(LineData {
+                code: Some("99999".into()),
+                ..Default::default()
+            }),
+        );
+        let start = std::time::Instant::now();
+        for _ in 0..5 {
+            assert!(matches!(
+                verify_record(&rec, &doc),
+                Verification::Unverified(_)
+            ));
+        }
+        let per = start.elapsed() / 5;
+        // Generous bound for unoptimized test builds on slow CI machines.
+        assert!(
+            per < std::time::Duration::from_secs(2),
+            "fuzzy scan took {per:?}"
+        );
+        eprintln!("fuzzy scan of {} chars: {per:?}", doc.pages[0].text.len());
+    }
+}
