@@ -9,6 +9,13 @@ mod settings;
 mod state;
 
 fn main() -> eframe::Result {
+    let startup = match app::Startup::from_args(std::env::args().skip(1)) {
+        Ok(s) => s,
+        Err(msg) => {
+            eprintln!("{msg}");
+            std::process::exit(2);
+        }
+    };
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Bill Investigator")
@@ -20,6 +27,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Bill Investigator",
         options,
-        Box::new(|cc| Ok(Box::new(app::BillApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(app::BillApp::new(cc, startup)))),
     )
 }

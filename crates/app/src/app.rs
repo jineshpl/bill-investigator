@@ -12,6 +12,43 @@ use crate::state::{AppState, EXTENSIONS, Job, ModelStatus};
 
 const SETTINGS_KEY: &str = "settings";
 
+/// What to do at launch, from the command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Startup {
+    Empty,
+    /// Files to add (e.g. opened from a file manager).
+    Files(Vec<std::path::PathBuf>),
+    /// `--sample N`: run bundled sample N (index into SAMPLES) with the sample reader.
+    Sample(usize),
+}
+
+impl Startup {
+    pub fn from_args(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+        let args: Vec<String> = args.into_iter().collect();
+        match args.as_slice() {
+            [] => Ok(Startup::Empty),
+            [flag, n] if flag == "--sample" => n
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=SAMPLES.len()).contains(n))
+                .map(|n| Startup::Sample(n - 1))
+                .ok_or_else(|| format!("--sample takes a number from 1 to {}", SAMPLES.len())),
+            [flag, ..] if flag.starts_with("--") => Err(usage()),
+            files => Ok(Startup::Files(files.iter().map(Into::into).collect())),
+        }
+    }
+}
+
+pub fn usage() -> String {
+    let mut s = String::from(
+        "Usage: bill-investigator-desktop [FILES...]\n       bill-investigator-desktop --sample N\n\nSamples:\n",
+    );
+    for (i, x) in SAMPLES.iter().enumerate() {
+        s.push_str(&format!("  {}  {}\n", i + 1, x.title));
+    }
+    s
+}
+
 pub struct BillApp {
     pub state: AppState,
     pub settings: Settings,
@@ -20,14 +57,33 @@ pub struct BillApp {
 }
 
 impl BillApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
         let settings = cc
             .storage
             .and_then(|s| eframe::get_value(s, SETTINGS_KEY))
             .unwrap_or_default();
         let mut app = Self::with_settings(settings);
+        app.apply_startup(startup, &cc.egui_ctx);
         app.check_models(&cc.egui_ctx);
         app
+    }
+
+    /// Act on command-line arguments.
+    pub fn apply_startup(&mut self, startup: Startup, ctx: &egui::Context) {
+        match startup {
+            Startup::Empty => {}
+            Startup::Files(paths) => self.add_files(paths),
+            Startup::Sample(i) => {
+                // A demo run: read the sample with the built-in reader, without
+                // changing the saved engine.
+                self.state.load_sample(&SAMPLES[i]);
+                let ctx = ctx.clone();
+                self.state.start(
+                    std::sync::Arc::new(crate::samples::SampleReader),
+                    move || ctx.request_repaint(),
+                );
+            }
+        }
     }
 
     pub fn with_settings(settings: Settings) -> Self {
@@ -95,7 +151,9 @@ impl BillApp {
                     _ => (Color32::GRAY, "Checking local model…".into()),
                 };
                 ui.label(text);
-                ui.label(RichText::new("●").color(dot));
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 4.5, dot);
             });
         });
     }
@@ -138,7 +196,7 @@ impl BillApp {
             ui.horizontal(|ui| {
                 ui.label("📄");
                 ui.label(input.name());
-                if !running && ui.small_button("✕").on_hover_text("Remove").clicked() {
+                if !running && ui.small_button("Remove").clicked() {
                     remove = Some(i);
                 }
             });
@@ -489,6 +547,32 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn command_line_arguments() {
+        let parse = |a: &[&str]| Startup::from_args(a.iter().map(|s| s.to_string()));
+        assert_eq!(parse(&[]), Ok(Startup::Empty));
+        assert_eq!(parse(&["--sample", "2"]), Ok(Startup::Sample(1)));
+        assert!(parse(&["--sample", "9"]).is_err());
+        assert!(parse(&["--help"]).unwrap_err().contains("Usage"));
+        assert_eq!(
+            parse(&["a.pdf", "b.pdf"]),
+            Ok(Startup::Files(vec!["a.pdf".into(), "b.pdf".into()]))
+        );
+    }
+
+    #[test]
+    fn sample_flag_runs_the_sample_at_startup() {
+        let mut h = Harness::builder()
+            .with_size([1100.0, 800.0])
+            .build_eframe(|cc| {
+                let mut app = BillApp::with_settings(Settings::default());
+                app.apply_startup(Startup::Sample(0), &cc.egui_ctx);
+                app
+            });
+        run_until_idle(&mut h);
+        h.get_by_label("Charge for 85025 appears 2 times");
     }
 
     #[test]
