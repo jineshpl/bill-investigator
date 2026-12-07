@@ -156,6 +156,7 @@ pub(crate) mod testkit {
             text.push('\n');
         }
         case.documents.push(Document {
+            unread_pages: vec![],
             id: doc.into(),
             name: format!("{doc}.txt"),
             kind: DocKind::Bill,
@@ -224,6 +225,7 @@ pub(crate) mod testkit {
             text.push_str(t);
         }
         case.documents.push(Document {
+            unread_pages: vec![],
             id: doc.into(),
             name: format!("{doc}.txt"),
             kind: DocKind::Eob,

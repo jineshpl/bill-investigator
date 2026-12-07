@@ -65,6 +65,7 @@ impl Sample {
             .iter()
             .enumerate()
             .map(|(i, (name, text))| Document {
+                unread_pages: vec![],
                 id: format!("doc{}", i + 1),
                 name: (*name).into(),
                 kind: DocKind::Unrecognized,
@@ -85,7 +86,7 @@ impl Sample {
 /// any other document.
 pub struct SampleReader;
 
-const NOT_A_SAMPLE: &str = "the built-in sample reader only reads the bundled samples. \
+const NOT_A_SAMPLE: &str = "The built-in sample reader only reads the bundled samples. \
 Choose \"Local model (Ollama)\" in Settings to read your own documents";
 
 fn is_sample(text: &str) -> bool {
@@ -175,10 +176,7 @@ impl ModelBackend for SampleReader {
     }
 
     fn complete_json(&self, req: &ModelRequest) -> Result<ModelReply, ModelError> {
-        let bad = || ModelError::BadOutput {
-            task: req.task.clone(),
-            reason: NOT_A_SAMPLE.into(),
-        };
+        let bad = || ModelError::Unsupported(NOT_A_SAMPLE.into());
         let json = match req.task.as_str() {
             "classify" => {
                 if !is_sample(&req.prompt) {
@@ -269,6 +267,7 @@ mod tests {
     #[test]
     fn refuses_documents_that_are_not_samples() {
         let doc = Document {
+            unread_pages: vec![],
             id: "doc1".into(),
             name: "real.txt".into(),
             kind: DocKind::Unrecognized,

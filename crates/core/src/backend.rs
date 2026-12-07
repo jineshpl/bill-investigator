@@ -48,6 +48,9 @@ pub enum ModelError {
     BadOutput { task: String, reason: String },
     #[error("no recorded reply for this request (replay mode). Run with recording or live mode")]
     CacheMiss,
+    /// The backend cannot handle this input at all; the message is shown as is.
+    #[error("{0}")]
+    Unsupported(String),
     #[error("cancelled")]
     Cancelled,
 }

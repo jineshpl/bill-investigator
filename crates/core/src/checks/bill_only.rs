@@ -139,8 +139,12 @@ impl Check for TotalsDontAddUp {
             let mut diffs = vec![];
             let mut evidence = vec![header.id.clone()];
 
-            // The sum is meaningful only if every line on the bill verified.
+            // The sum is meaningful only if every page was read and every line verified.
+            let fully_read = case
+                .document(doc)
+                .is_some_and(|d| d.unread_pages.is_empty());
             if h.is_itemized != Some(false)
+                && fully_read
                 && !doc_lines.is_empty()
                 && doc_lines.iter().all(|r| r.is_verified())
             {
@@ -395,6 +399,15 @@ mod tests {
         let mut case = bill_case(&rows, Some(header("$213.00", None, None, None)));
         case.records[1].verification = Verification::Unverified("x".into());
         // Only $165.00 verified, but the sum is not attempted.
+        assert!(TotalsDontAddUp.run(&case).is_empty());
+    }
+
+    #[test]
+    fn line_sum_skipped_when_a_page_was_not_read() {
+        let rows = [row("10/13/2026", "99213", 1, "$165.00")];
+        let mut case = bill_case(&rows, Some(header("$213.00", None, None, None)));
+        assert_eq!(TotalsDontAddUp.run(&case).len(), 1, "fires when complete");
+        case.documents[0].unread_pages = vec![2];
         assert!(TotalsDontAddUp.run(&case).is_empty());
     }
 

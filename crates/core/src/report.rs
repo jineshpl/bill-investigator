@@ -17,20 +17,31 @@ pub fn total_impact(findings: &[Finding]) -> rust_decimal::Decimal {
 /// One-sentence summary for the top of the results.
 pub fn summary(case: &Case) -> String {
     let unverified = case.unverified_count();
+    let unread = case.unread_page_count();
     let total = case.records.len();
-    let confirm = if unverified > 0 {
-        format!(
+    let mut caveats = String::new();
+    if unread > 0 {
+        caveats.push_str(&format!(
+            " {unread} page{} couldn't be read by the model, so the results may be incomplete.",
+            if unread == 1 { "" } else { "s" }
+        ));
+    }
+    if unverified > 0 {
+        caveats.push_str(&format!(
             " {unverified} of {total} extracted items couldn't be confirmed against the documents, so the results may be incomplete."
-        )
-    } else {
-        String::new()
-    };
+        ));
+    }
+    let complete = unread == 0 && unverified == 0;
     match case.findings.len() {
-        0 if total == 0 => "Nothing could be read from these documents as a bill or EOB.".into(),
-        0 if unverified > 0 => format!("No questions found among the confirmed items.{confirm}"),
-        0 => "No questions found. Every extracted item was confirmed against the documents.".into(),
+        0 if total == 0 && unread == 0 => {
+            "Nothing could be read from these documents as a bill or EOB.".into()
+        }
+        0 if complete => {
+            "No questions found. Every extracted item was confirmed against the documents.".into()
+        }
+        0 => format!("No questions found among the items that could be read.{caveats}"),
         n => format!(
-            "{n} question{} worth asking, about {} in total.{confirm}",
+            "{n} question{} worth asking, about {} in total.{caveats}",
             if n == 1 { "" } else { "s" },
             format_money(total_impact(&case.findings))
         ),
@@ -83,6 +94,22 @@ pub fn to_markdown(inv: &Investigation) -> String {
             }
             s.push('\n');
         }
+    }
+    let unread: Vec<String> = case
+        .documents
+        .iter()
+        .filter(|d| !d.unread_pages.is_empty())
+        .map(|d| {
+            let pages: Vec<String> = d.unread_pages.iter().map(u32::to_string).collect();
+            format!("- {}: page(s) {}", d.name, pages.join(", "))
+        })
+        .collect();
+    if !unread.is_empty() {
+        let _ = writeln!(
+            s,
+            "## Pages the model couldn't read\n\n{}\n",
+            unread.join("\n")
+        );
     }
     let unconfirmed: Vec<_> = case
         .records
@@ -142,6 +169,7 @@ mod tests {
         Investigation {
             case: Case {
                 documents: vec![Document {
+                    unread_pages: vec![],
                     id: "doc1".into(),
                     name: "bill.pdf".into(),
                     kind: DocKind::Bill,
@@ -179,6 +207,11 @@ mod tests {
             "{s}"
         );
         assert!(!s.contains("Every extracted item"));
+        let mut i = inv(vec![], true);
+        i.case.documents[0].unread_pages = vec![2, 3];
+        let s = summary(&i.case);
+        assert!(s.contains("2 pages couldn't be read"), "{s}");
+        assert!(to_markdown(&i).contains("- bill.pdf: page(s) 2, 3"));
         assert_eq!(
             summary(&inv(vec![finding()], true).case),
             "1 question worth asking, about $48.00 in total."

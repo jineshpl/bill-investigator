@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 
 use super::{Check, TOLERANCE, all_of, norm_code, verified_of};
 use crate::dates::parse_date;
-use crate::model::{Case, Finding, Record, RecordKind, Severity};
+use crate::model::{Case, DocKind, Finding, Record, RecordKind, Severity};
 use crate::money::{format_money, parse_money};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,8 +226,13 @@ impl Check for BilledNotOnEob {
             return vec![];
         }
         let eob_lines = all_of(case, RecordKind::EobLine);
-        // No line items, or an unreadable one that could be the missing match: do not guess.
-        if eob_lines.is_empty() || eob_lines.iter().any(|r| !r.is_verified()) {
+        // No line items, or an unreadable line or page that could hold the
+        // missing match: do not guess.
+        let eob_unread = case
+            .documents
+            .iter()
+            .any(|d| d.kind == DocKind::Eob && !d.unread_pages.is_empty());
+        if eob_unread || eob_lines.is_empty() || eob_lines.iter().any(|r| !r.is_verified()) {
             return vec![];
         }
         let bill_lines = all_of(case, RecordKind::BillLine);
@@ -425,6 +430,23 @@ mod tests {
             .find(|r| r.kind == RecordKind::EobLine)
             .unwrap()
             .verification = Verification::Unverified("x".into());
+        assert!(BilledNotOnEob.run(&case).is_empty());
+    }
+
+    #[test]
+    fn unread_eob_page_silences_billed_not_on_eob() {
+        let mut case = case_with(
+            &[
+                row("10/13/2026", "99213", 1, "$165.00"),
+                row("10/13/2026", "36415", 1, "$15.00"),
+            ],
+            bill_header("$180.00", "(65.00)", "$100.00", "$15.00"),
+            &[eob_row("10/13/2026", "99213", "$165.00", "$0.00")],
+            eob_header("$165.00", "$100.00", "$0.00"),
+        );
+        assert_eq!(BilledNotOnEob.run(&case).len(), 1, "fires when complete");
+        let eob = case.documents.iter_mut().find(|d| d.id == "eob").unwrap();
+        eob.unread_pages = vec![2];
         assert!(BilledNotOnEob.run(&case).is_empty());
     }
 

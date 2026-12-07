@@ -10,7 +10,7 @@ use crate::backend::{ModelBackend, ModelError, Usage};
 use crate::checks::run_checks;
 use crate::extract::{classify_request, extract_document, parse_kind};
 use crate::ingest::{IngestError, load_document};
-use crate::model::{Case, Document};
+use crate::model::{Case, DocKind, Document};
 use crate::verify::verify_case;
 
 /// What the pipeline is doing, for progress display.
@@ -109,25 +109,36 @@ pub fn investigate_documents(
         on_stage(Stage::Classifying {
             name: doc.name.clone(),
         });
-        let reply = backend.complete_json(&classify_request(doc))?;
-        usage += reply.usage;
-        doc.kind = parse_kind(&reply.json);
+        match backend.complete_json(&classify_request(doc)) {
+            Ok(reply) => {
+                usage += reply.usage;
+                doc.kind = parse_kind(&reply.json);
+            }
+            // An unusable answer: nothing is read from this document, and it says so.
+            Err(ModelError::BadOutput { .. }) => {
+                doc.kind = DocKind::Unrecognized;
+                doc.unread_pages = doc.pages.iter().map(|p| p.number).collect();
+            }
+            Err(e) => return Err(e.into()),
+        }
     }
     let mut records = vec![];
-    for doc in &docs {
-        let (recs, u) = extract_document(doc, backend, |page, pages| {
+    for doc in &mut docs {
+        let name = doc.name.clone();
+        let out = extract_document(doc, backend, |page, pages| {
             if cancel.load(Ordering::Relaxed) {
                 return Err(ModelError::Cancelled);
             }
             on_stage(Stage::Extracting {
-                name: doc.name.clone(),
+                name: name.clone(),
                 page,
                 pages,
             });
             Ok(())
         })?;
-        usage += u;
-        records.extend(recs);
+        usage += out.usage;
+        records.extend(out.records);
+        doc.unread_pages.extend(out.unread_pages);
     }
     check(cancel)?;
     on_stage(Stage::Checking);
@@ -149,7 +160,7 @@ pub fn investigate_documents(
 mod tests {
     use super::*;
     use crate::backend::{ModelReply, ModelRequest};
-    use crate::model::{DocKind, Page, Verification};
+    use crate::model::{Page, Verification};
     use serde_json::{Value, json};
     use std::sync::Mutex;
 
@@ -191,6 +202,7 @@ mod tests {
 
     fn bill() -> Document {
         Document {
+            unread_pages: vec![],
             id: "doc1".into(),
             name: "bill.txt".into(),
             kind: DocKind::Unrecognized,
@@ -222,6 +234,7 @@ mod tests {
             ]),
         };
         let other = Document {
+            unread_pages: vec![],
             id: "doc2".into(),
             name: "letter.txt".into(),
             kind: DocKind::Unrecognized,
@@ -257,6 +270,49 @@ mod tests {
             pages: 2
         }));
         assert_eq!(stages.last(), Some(&Stage::Checking));
+    }
+
+    #[test]
+    fn unusable_page_is_skipped_and_recorded() {
+        let backend = Scripted {
+            pages: Mutex::new(vec![
+                json!({"lines": "not a list"}),
+                json!({"lines": [], "header": {"source_text": "Total charges $96.00  Balance due $96.00",
+                        "total_charges": "$96.00", "balance_due": "$96.00"}}),
+            ]),
+        };
+        let inv =
+            investigate_documents(vec![bill()], &backend, &mut |_| {}, &AtomicBool::new(false))
+                .unwrap();
+        assert_eq!(inv.case.documents[0].unread_pages, vec![1]);
+        assert_eq!(inv.case.records.len(), 1, "page 2 still read");
+        assert_eq!(inv.case.unread_page_count(), 1);
+        assert!(crate::report::summary(&inv.case).contains("1 page couldn't be read"));
+    }
+
+    #[test]
+    fn unusable_classification_marks_document_unread() {
+        struct BadClassify;
+        impl ModelBackend for BadClassify {
+            fn name(&self) -> String {
+                "bad".into()
+            }
+            fn complete_json(&self, req: &ModelRequest) -> Result<ModelReply, ModelError> {
+                Err(ModelError::BadOutput {
+                    task: req.task.clone(),
+                    reason: "x".into(),
+                })
+            }
+        }
+        let inv = investigate_documents(
+            vec![bill()],
+            &BadClassify,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(inv.case.documents[0].kind, DocKind::Unrecognized);
+        assert_eq!(inv.case.documents[0].unread_pages, vec![1, 2]);
     }
 
     #[test]

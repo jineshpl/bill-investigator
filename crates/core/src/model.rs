@@ -41,6 +41,9 @@ pub struct Document {
     pub name: String,
     pub kind: DocKind,
     pub pages: Vec<Page>,
+    /// Pages the model could not read. Results for this document may be incomplete.
+    #[serde(default)]
+    pub unread_pages: Vec<u32>,
 }
 
 impl Document {
@@ -292,6 +295,11 @@ impl Case {
         self.records.iter().filter(|r| r.is_verified())
     }
 
+    /// Total pages, across documents, that the model could not read.
+    pub fn unread_page_count(&self) -> usize {
+        self.documents.iter().map(|d| d.unread_pages.len()).sum()
+    }
+
     pub fn unverified_count(&self) -> usize {
         self.records.iter().filter(|r| !r.is_verified()).count()
     }
@@ -366,6 +374,7 @@ mod tests {
     fn case_round_trips_through_json() {
         let case = Case {
             documents: vec![Document {
+                unread_pages: vec![],
                 id: "d".into(),
                 name: "bill.txt".into(),
                 kind: DocKind::Bill,

@@ -90,6 +90,7 @@ pub fn document_from_pages(
         return Err(IngestError::Empty { name });
     }
     Ok(Document {
+        unread_pages: vec![],
         id: id.into(),
         name,
         kind: DocKind::Unrecognized,

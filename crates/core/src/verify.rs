@@ -186,6 +186,7 @@ mod tests {
 
     fn doc() -> Document {
         Document {
+            unread_pages: vec![],
             id: "bill".into(),
             name: "bill.txt".into(),
             kind: DocKind::Bill,
@@ -395,6 +396,7 @@ mod tests {
     fn units_printed_with_decimals_verify() {
         let page = "10/13/2026 85025 CBC 1.00 $48.00";
         let d = Document {
+            unread_pages: vec![],
             pages: vec![Page {
                 number: 1,
                 text: page.into(),

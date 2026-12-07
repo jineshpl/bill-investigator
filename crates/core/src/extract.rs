@@ -165,11 +165,11 @@ struct LineOut {
     date: Option<String>,
     #[serde(default, deserialize_with = "lenient_string")]
     code: Option<String>,
-    #[serde(default)]
-    modifiers: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "lenient_list")]
+    modifiers: Vec<String>,
     #[serde(default)]
     description: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_number")]
     units: Option<f64>,
     #[serde(default, deserialize_with = "lenient_string")]
     charge: Option<String>,
@@ -208,6 +208,31 @@ fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Strin
     Ok(match Option::<Value>::deserialize(d)? {
         Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
         Some(Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    })
+}
+
+/// `["RT"]`, `"RT"`, `"RT, 59"` or null.
+fn lenient_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    Ok(match Option::<Value>::deserialize(d)? {
+        Some(Value::Array(items)) => items
+            .into_iter()
+            .filter_map(|v| match v {
+                Value::String(s) => Some(s),
+                Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+            .collect(),
+        Some(Value::String(s)) => s.split([',', ' ', '-']).map(str::to_string).collect(),
+        _ => vec![],
+    })
+}
+
+/// `1`, `1.0` or `"1"`.
+fn lenient_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    Ok(match Option::<Value>::deserialize(d)? {
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(Value::String(s)) => s.trim().parse().ok(),
         _ => None,
     })
 }
@@ -251,7 +276,6 @@ pub fn parse_page(doc: &Document, page: u32, reply: &Value) -> Result<PageRecord
                 code: clean(l.code),
                 modifiers: l
                     .modifiers
-                    .unwrap_or_default()
                     .into_iter()
                     .filter_map(|m| clean(Some(m)))
                     .collect(),
@@ -287,35 +311,49 @@ pub fn parse_page(doc: &Document, page: u32, reply: &Value) -> Result<PageRecord
     Ok(rec)
 }
 
-/// Extract every page of a bill or EOB into records.
+/// Extract every page of a bill or EOB into records. A page whose reply
+/// can't be used is skipped and listed in the returned unread pages; any
+/// other model error stops the extraction.
 pub fn extract_document(
     doc: &Document,
     backend: &dyn ModelBackend,
     mut on_page: impl FnMut(u32, u32) -> Result<(), ModelError>,
-) -> Result<(Vec<Record>, Usage), ModelError> {
+) -> Result<Extracted, ModelError> {
     let (line_kind, header_kind) = match doc.kind {
         DocKind::Bill => (RecordKind::BillLine, RecordKind::BillHeader),
         DocKind::Eob => (RecordKind::EobLine, RecordKind::EobHeader),
-        DocKind::Unrecognized => return Ok((vec![], Usage::default())),
+        DocKind::Unrecognized => return Ok(Extracted::default()),
     };
     let total = doc.pages.len() as u32;
-    let mut records = vec![];
-    let mut usage = Usage::default();
+    let mut out = Extracted::default();
     let (mut n_lines, mut n_headers) = (0, 0);
     for page in &doc.pages {
         on_page(page.number, total)?;
         if page.text.trim().is_empty() {
             continue;
         }
-        let reply = backend.complete_json(&extract_request(doc, page.number))?;
-        usage += reply.usage;
-        let parsed = parse_page(doc, page.number, &reply.json)?;
+        let parsed = match backend.complete_json(&extract_request(doc, page.number)) {
+            Ok(reply) => {
+                out.usage += reply.usage;
+                parse_page(doc, page.number, &reply.json)
+            }
+            Err(e) => Err(e),
+        };
+        let parsed = match parsed {
+            Ok(p) => p,
+            Err(ModelError::BadOutput { .. }) => {
+                out.unread_pages.push(page.number);
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         for (src, data) in parsed.lines {
-            records.push(Record::new(line_kind, n_lines, src, RecordData::Line(data)));
+            out.records
+                .push(Record::new(line_kind, n_lines, src, RecordData::Line(data)));
             n_lines += 1;
         }
         if let Some((src, data)) = parsed.header {
-            records.push(Record::new(
+            out.records.push(Record::new(
                 header_kind,
                 n_headers,
                 src,
@@ -324,7 +362,15 @@ pub fn extract_document(
             n_headers += 1;
         }
     }
-    Ok((records, usage))
+    Ok(out)
+}
+
+/// What [`extract_document`] produced.
+#[derive(Debug, Default)]
+pub struct Extracted {
+    pub records: Vec<Record>,
+    pub usage: Usage,
+    pub unread_pages: Vec<u32>,
 }
 
 #[cfg(test)]
@@ -334,6 +380,7 @@ mod tests {
 
     fn doc(kind: DocKind) -> Document {
         Document {
+            unread_pages: vec![],
             id: "d".into(),
             name: "d.txt".into(),
             kind,
@@ -398,6 +445,19 @@ mod tests {
             Some(true),
             "lines on the page mean it is itemized"
         );
+    }
+
+    #[test]
+    fn units_and_modifiers_tolerate_common_shapes() {
+        let reply = json!({"lines": [
+            {"source_text": "a", "code": "73560", "units": "2", "modifiers": "RT", "charge": "$1.00"},
+            {"source_text": "b", "code": "73560", "units": "two", "modifiers": ["LT", 59], "charge": "$1.00"}
+        ], "header": null});
+        let p = parse_page(&doc(DocKind::Bill), 1, &reply).unwrap();
+        assert_eq!(p.lines[0].1.units, Some(2));
+        assert_eq!(p.lines[0].1.modifiers, vec!["RT"]);
+        assert_eq!(p.lines[1].1.units, None);
+        assert_eq!(p.lines[1].1.modifiers, vec!["LT", "59"]);
     }
 
     #[test]
