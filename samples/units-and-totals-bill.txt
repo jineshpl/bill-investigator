@@ -1,0 +1,13 @@
+HARBOR URGENT CARE (fictional)
+PATIENT STATEMENT
+Patient: Alex Sample          Account: SAMPLE-4004
+Statement date: 11/28/2026
+
+Date        Code      Description                       Units      Charge
+11/14/2026  99213     Office visit, established         1         $165.00
+11/14/2026  96372     Injection, muscle or skin         6         $150.00
+11/14/2026  J1100     Dexamethasone, 1 mg               2          $20.00
+
+Total charges $355.00  Adjustments (0.00)  Payments $0.00  Balance due $355.00
+
+Questions about this statement? Call the billing office at 555-0100.

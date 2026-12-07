@@ -1,0 +1,534 @@
+//! The egui user interface.
+
+use bi_core::model::{Case, Finding, Severity, Verification};
+use bi_core::money::format_money;
+use bi_core::pipeline::Investigation;
+use bi_core::report::{DISCLAIMER, summary, to_json, to_markdown};
+use eframe::egui::{self, Color32, RichText};
+
+use crate::samples::SAMPLES;
+use crate::settings::{Engine, Settings};
+use crate::state::{AppState, EXTENSIONS, Job, ModelStatus};
+
+const SETTINGS_KEY: &str = "settings";
+
+pub struct BillApp {
+    pub state: AppState,
+    pub settings: Settings,
+    show_settings: bool,
+    notice: Option<String>,
+}
+
+impl BillApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let settings = cc
+            .storage
+            .and_then(|s| eframe::get_value(s, SETTINGS_KEY))
+            .unwrap_or_default();
+        let mut app = Self::with_settings(settings);
+        app.check_models(&cc.egui_ctx);
+        app
+    }
+
+    pub fn with_settings(settings: Settings) -> Self {
+        BillApp {
+            state: AppState::default(),
+            settings,
+            show_settings: false,
+            notice: None,
+        }
+    }
+
+    fn check_models(&mut self, ctx: &egui::Context) {
+        if self.settings.engine == Engine::Ollama {
+            let ctx = ctx.clone();
+            self.state
+                .refresh_models(self.settings.ollama.base_url.clone(), move || {
+                    ctx.request_repaint()
+                });
+        }
+    }
+
+    fn start(&mut self, ctx: &egui::Context) {
+        let ctx = ctx.clone();
+        self.notice = None;
+        self.state
+            .start(self.settings.backend(), move || ctx.request_repaint());
+    }
+
+    fn add_files(&mut self, paths: Vec<std::path::PathBuf>) {
+        let refused = self.state.add_files(paths);
+        self.notice = (!refused.is_empty()).then(|| {
+            format!(
+                "Skipped {} (this app reads {})",
+                refused.join(", "),
+                EXTENSIONS.join(", ")
+            )
+        });
+    }
+
+    fn top_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.heading("Bill Investigator");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("⚙ Settings").clicked() {
+                    self.show_settings = true;
+                }
+                let (dot, text) = match (&self.settings.engine, &self.state.models) {
+                    (Engine::SampleReader, _) => (Color32::GOLD, "Demo: sample reader".to_string()),
+                    (_, ModelStatus::Ready(models))
+                        if models.contains(&self.settings.ollama.model) =>
+                    {
+                        (
+                            Color32::from_rgb(40, 160, 80),
+                            format!("Local model: {}", self.settings.ollama.model),
+                        )
+                    }
+                    (_, ModelStatus::Ready(_)) => (
+                        Color32::from_rgb(220, 120, 0),
+                        format!("{} is not installed", self.settings.ollama.model),
+                    ),
+                    (_, ModelStatus::Unavailable(_)) => (
+                        Color32::from_rgb(200, 50, 50),
+                        "Ollama not reachable".into(),
+                    ),
+                    _ => (Color32::GRAY, "Checking local model…".into()),
+                };
+                ui.label(text);
+                ui.label(RichText::new("●").color(dot));
+            });
+        });
+    }
+
+    fn documents_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Documents");
+        ui.label(
+            "Add a bill, and the insurer's EOB if you have one. Everything stays on this computer.",
+        );
+        ui.add_space(6.0);
+        let running = self.state.is_running();
+        ui.add_enabled_ui(!running, |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("➕ Add files…").clicked()
+                    && let Some(paths) = rfd::FileDialog::new()
+                        .add_filter("Bills and EOBs", EXTENSIONS)
+                        .pick_files()
+                {
+                    self.add_files(paths);
+                }
+                ui.menu_button("Try a sample", |ui| {
+                    for s in &SAMPLES {
+                        if ui.button(s.title).on_hover_text(s.description).clicked() {
+                            self.state.load_sample(s);
+                            ui.close();
+                        }
+                    }
+                });
+            });
+        });
+        ui.label(
+            RichText::new("or drop files onto this window")
+                .small()
+                .weak(),
+        );
+        ui.add_space(6.0);
+
+        let mut remove = None;
+        for (i, input) in self.state.inputs.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label("📄");
+                ui.label(input.name());
+                if !running && ui.small_button("✕").on_hover_text("Remove").clicked() {
+                    remove = Some(i);
+                }
+            });
+        }
+        if let Some(i) = remove {
+            self.state.remove(i);
+        }
+        if let Some(n) = &self.notice {
+            ui.colored_label(Color32::from_rgb(200, 120, 0), n);
+        }
+        ui.add_space(10.0);
+        match &self.state.job {
+            Job::Idle => {
+                if ui
+                    .add_enabled(
+                        self.state.can_start(),
+                        egui::Button::new("🔍 Investigate").min_size([140.0, 30.0].into()),
+                    )
+                    .clicked()
+                {
+                    self.start(ctx);
+                }
+                if !self.state.inputs.is_empty() && ui.button("Clear").clicked() {
+                    self.state.clear();
+                }
+            }
+            Job::Running { stage, .. } => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(stage.as_str());
+                });
+                if ui.button("Cancel").clicked() {
+                    self.state.cancel();
+                }
+            }
+        }
+    }
+
+    fn results_panel(&mut self, ui: &mut egui::Ui) {
+        match &self.state.result {
+            None => {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(80.0);
+                    ui.heading("Find questions worth asking about a medical bill");
+                    ui.label(
+                        "Add your documents on the left, or try a sample, then press Investigate.",
+                    );
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(DISCLAIMER).small().weak());
+                });
+            }
+            Some(Err(e)) => {
+                ui.add_space(20.0);
+                ui.colored_label(
+                    Color32::from_rgb(200, 50, 50),
+                    RichText::new("Couldn't finish").heading(),
+                );
+                ui.label(e);
+            }
+            Some(Ok(inv)) => {
+                let inv = inv.clone();
+                results(ui, &inv);
+            }
+        }
+    }
+
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        let mut open = self.show_settings;
+        let mut recheck = false;
+        egui::Window::new("Settings")
+            .open(&mut open)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label("Read documents with:");
+                for e in [Engine::Ollama, Engine::SampleReader] {
+                    if ui
+                        .radio_value(&mut self.settings.engine, e, e.label())
+                        .changed()
+                    {
+                        recheck = true;
+                    }
+                }
+                ui.separator();
+                ui.add_enabled_ui(self.settings.engine == Engine::Ollama, |ui| {
+                    egui::Grid::new("ollama").num_columns(2).show(ui, |ui| {
+                        ui.label("Ollama address");
+                        if ui
+                            .text_edit_singleline(&mut self.settings.ollama.base_url)
+                            .lost_focus()
+                        {
+                            recheck = true;
+                        }
+                        ui.end_row();
+                        ui.label("Model");
+                        ui.horizontal(|ui| {
+                            let models = match &self.state.models {
+                                ModelStatus::Ready(m) => m.clone(),
+                                _ => vec![],
+                            };
+                            egui::ComboBox::from_id_salt("model")
+                                .selected_text(self.settings.ollama.model.clone())
+                                .show_ui(ui, |ui| {
+                                    for m in models {
+                                        ui.selectable_value(
+                                            &mut self.settings.ollama.model,
+                                            m.clone(),
+                                            m,
+                                        );
+                                    }
+                                });
+                            if ui
+                                .button("↻")
+                                .on_hover_text("Refresh installed models")
+                                .clicked()
+                            {
+                                recheck = true;
+                            }
+                        });
+                        ui.end_row();
+                        ui.label("");
+                        ui.text_edit_singleline(&mut self.settings.ollama.model)
+                            .on_hover_text("Or type a model name");
+                        ui.end_row();
+                        ui.label("Context window");
+                        ui.add(
+                            egui::DragValue::new(&mut self.settings.ollama.num_ctx)
+                                .range(2048..=131072)
+                                .speed(512),
+                        );
+                        ui.end_row();
+                        ui.label("Timeout (s)");
+                        ui.add(
+                            egui::DragValue::new(&mut self.settings.ollama.timeout_secs)
+                                .range(30..=3600),
+                        );
+                        ui.end_row();
+                    });
+                    ui.checkbox(
+                        &mut self.settings.save_replies,
+                        "Remember model replies (re-runs are instant)",
+                    );
+                    match &self.state.models {
+                        ModelStatus::Unavailable(e) => {
+                            ui.colored_label(Color32::from_rgb(200, 50, 50), e);
+                            ui.label("Install Ollama from ollama.com, then run for example:");
+                            ui.code(format!("ollama pull {}", self.settings.ollama.model));
+                        }
+                        ModelStatus::Ready(m) if !m.contains(&self.settings.ollama.model) => {
+                            ui.colored_label(
+                                Color32::from_rgb(220, 120, 0),
+                                "That model isn't installed. Run:",
+                            );
+                            ui.code(format!("ollama pull {}", self.settings.ollama.model));
+                        }
+                        _ => {}
+                    }
+                });
+            });
+        self.show_settings = open;
+        if recheck {
+            self.check_models(ctx);
+        }
+    }
+}
+
+fn severity_color(s: Severity) -> Color32 {
+    match s {
+        Severity::High => Color32::from_rgb(200, 60, 50),
+        Severity::Medium => Color32::from_rgb(215, 130, 20),
+        Severity::Low => Color32::from_rgb(90, 120, 160),
+    }
+}
+
+fn results(ui: &mut egui::Ui, inv: &Investigation) {
+    let case = &inv.case;
+    ui.horizontal(|ui| {
+        ui.heading("Results");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button("Export JSON…").clicked() {
+                save(&to_json(inv), "bill-investigation.json", "JSON", "json");
+            }
+            if ui.button("Export report…").clicked() {
+                save(&to_markdown(inv), "bill-investigation.md", "Markdown", "md");
+            }
+        });
+    });
+    ui.label(RichText::new(summary(case)).strong());
+    ui.label(
+        RichText::new(format!(
+            "{} · {} document(s) · {} item(s) read",
+            inv.backend,
+            case.documents.len(),
+            case.records.len()
+        ))
+        .small()
+        .weak(),
+    );
+    ui.add_space(8.0);
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for f in &case.findings {
+                finding_card(ui, case, f);
+                ui.add_space(6.0);
+            }
+            documents_section(ui, case);
+            ui.add_space(8.0);
+            ui.label(RichText::new(DISCLAIMER).small().weak());
+        });
+}
+
+fn finding_card(ui: &mut egui::Ui, case: &Case, f: &Finding) {
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(f.severity.label())
+                    .color(Color32::WHITE)
+                    .background_color(severity_color(f.severity)),
+            );
+            ui.label(RichText::new(&f.title).strong());
+            if let Some(d) = f.dollar_impact {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(format_money(d)).strong());
+                });
+            }
+        });
+        ui.label(&f.explanation);
+        egui::CollapsingHeader::new("Evidence")
+            .id_salt(f.evidence.join(","))
+            .show(ui, |ui| {
+                for id in &f.evidence {
+                    if let Some(r) = case.record(id) {
+                        let doc = case
+                            .document(r.doc_id())
+                            .map_or(r.doc_id(), |d| d.name.as_str());
+                        ui.label(
+                            RichText::new(format!("{doc}, page {}", r.source.page))
+                                .small()
+                                .weak(),
+                        );
+                        ui.label(RichText::new(r.source.source_text.trim()).monospace());
+                    }
+                }
+            });
+    });
+}
+
+fn documents_section(ui: &mut egui::Ui, case: &Case) {
+    egui::CollapsingHeader::new(format!("What was read ({} items)", case.records.len())).show(
+        ui,
+        |ui| {
+            for d in &case.documents {
+                ui.label(RichText::new(format!("{} — {}", d.name, d.kind.label())).strong());
+                for r in case.records.iter().filter(|r| r.doc_id() == d.id) {
+                    ui.horizontal_wrapped(|ui| {
+                        match &r.verification {
+                            Verification::Verified => {
+                                ui.label(RichText::new("✔").color(Color32::from_rgb(40, 160, 80)))
+                                    .on_hover_text("Found on the page");
+                            }
+                            Verification::Unverified(why) => {
+                                ui.label(RichText::new("⚠").color(Color32::from_rgb(215, 130, 20)))
+                                    .on_hover_text(format!("Couldn't confirm: {why}"));
+                            }
+                            Verification::Pending => {}
+                        }
+                        ui.label(
+                            RichText::new(r.source.source_text.trim())
+                                .monospace()
+                                .small(),
+                        );
+                    });
+                }
+            }
+        },
+    );
+}
+
+fn save(contents: &str, file_name: &str, filter: &str, ext: &str) {
+    if let Some(path) = rfd::FileDialog::new()
+        .set_file_name(file_name)
+        .add_filter(filter, &[ext])
+        .save_file()
+    {
+        // A failed write is rare; there is no good place to show it in a modal-free UI yet.
+        let _ = std::fs::write(path, contents);
+    }
+}
+
+impl eframe::App for BillApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.state.poll();
+        let dropped: Vec<_> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if !dropped.is_empty() && !self.state.is_running() {
+            self.add_files(dropped);
+        }
+        egui::TopBottomPanel::top("top").show(ctx, |ui| self.top_bar(ui));
+        egui::SidePanel::left("docs")
+            .resizable(true)
+            .default_width(300.0)
+            .show(ctx, |ui| self.documents_panel(ui, ctx));
+        egui::CentralPanel::default().show(ctx, |ui| self.results_panel(ui));
+        if self.show_settings {
+            self.settings_window(ctx);
+        }
+    }
+
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        eframe::set_value(storage, SETTINGS_KEY, &self.settings);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use std::time::{Duration, Instant};
+
+    fn harness() -> Harness<'static, BillApp> {
+        let settings = Settings {
+            engine: Engine::SampleReader,
+            ..Default::default()
+        };
+        Harness::builder()
+            .with_size([1100.0, 800.0])
+            .build_eframe(move |_cc| BillApp::with_settings(settings))
+    }
+
+    fn run_until_idle(h: &mut Harness<'static, BillApp>) {
+        let start = Instant::now();
+        loop {
+            h.run_steps(2);
+            if !h.state().state.is_running() {
+                h.run_steps(2);
+                return;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "job did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn empty_state_invites_a_sample() {
+        let mut h = harness();
+        h.run_steps(2);
+        h.get_by_label("Find questions worth asking about a medical bill");
+        h.get_by_label("Demo: sample reader");
+        assert!(h.query_by_label("🔍 Investigate").is_some());
+    }
+
+    #[test]
+    fn sample_investigation_shows_findings_with_evidence() {
+        let mut h = harness();
+        h.run_steps(2);
+        h.state_mut().state.load_sample(&SAMPLES[1]);
+        h.run_steps(2);
+        h.get_by_label("🔍 Investigate").click();
+        run_until_idle(&mut h);
+        h.get_by_label_contains("2 questions worth asking");
+        h.get_by_label("Balance due is higher than the EOB patient responsibility");
+        h.get_by_label("Billed line 36415 not found on the EOB");
+        h.get_by_label("$90.00");
+        h.get_all_by_label("Evidence").next().unwrap().click();
+        h.run_steps(3);
+        h.get_by_label_contains("Total charges $435.00");
+    }
+
+    #[test]
+    fn sample_reader_refuses_real_files_with_a_clear_message() {
+        let dir = std::env::temp_dir().join("bi-desktop-ui-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("my-bill.txt");
+        std::fs::write(&p, "Account: 998877\nTotal charges $10.00").unwrap();
+        let mut h = harness();
+        h.state_mut().state.add_files([p]);
+        h.run_steps(2);
+        h.get_by_label("🔍 Investigate").click();
+        run_until_idle(&mut h);
+        h.get_by_label("Couldn't finish");
+        h.get_by_label_contains("only reads the bundled samples");
+    }
+}

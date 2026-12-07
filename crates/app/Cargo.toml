@@ -6,6 +6,17 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bi-core = { version = "0.1.0", path = "../core" }
+bi-llm = { version = "0.1.0", path = "../llm" }
+directories = "6.0.0"
+eframe = { version = "0.32.3", features = ["persistence"] }
+regex = "1.13.2"
+rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+egui_kittest = { version = "0.32", features = ["eframe"] }
