@@ -4,12 +4,12 @@
 //! records it rests on. Wording stays neutral: a finding is something that
 //! may be worth asking about, never an accusation.
 
-// mod bill_eob;
+mod bill_eob;
 mod bill_only;
 
 use rust_decimal::Decimal;
 
-// pub use bill_eob::{BilledNotOnEob, BillEobAmountMismatch, PaymentNotCredited};
+pub use bill_eob::{BillEobAmountMismatch, BilledNotOnEob, PaymentNotCredited};
 pub use bill_only::{DuplicateCharge, SummaryBillOnly, TotalsDontAddUp, UnitsOutlier};
 
 use crate::model::{Case, Finding, Record, RecordKind};
@@ -27,9 +27,9 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
         Box::new(TotalsDontAddUp),
         Box::new(UnitsOutlier),
         Box::new(SummaryBillOnly),
-        // Box::new(BillEobAmountMismatch),
-        // Box::new(BilledNotOnEob),
-        // Box::new(PaymentNotCredited),
+        Box::new(BillEobAmountMismatch),
+        Box::new(BilledNotOnEob),
+        Box::new(PaymentNotCredited),
     ]
 }
 
@@ -172,6 +172,91 @@ pub(crate) mod testkit {
                     doc_id: doc.into(),
                     page: 1,
                     source_text: header_text(&h),
+                },
+                RecordData::Header(h),
+            ));
+        }
+    }
+
+    pub struct EobRow<'a> {
+        pub date: &'a str,
+        pub code: &'a str,
+        pub billed: &'a str,
+        pub allowed: &'a str,
+        pub paid: &'a str,
+        pub owed: &'a str,
+    }
+
+    pub fn eob_row<'a>(date: &'a str, code: &'a str, billed: &'a str, owed: &'a str) -> EobRow<'a> {
+        EobRow {
+            date,
+            code,
+            billed,
+            allowed: billed,
+            paid: "$0.00",
+            owed,
+        }
+    }
+
+    pub fn eob_row_text(r: &EobRow) -> String {
+        format!(
+            "{}  {}  Billed {}  Allowed {}  Plan paid {}  You owe {}",
+            r.date, r.code, r.billed, r.allowed, r.paid, r.owed
+        )
+    }
+
+    /// An EOB document with one record per row and an optional claim header.
+    pub fn add_eob(case: &mut Case, doc: &str, rows: &[EobRow], header: Option<HeaderData>) {
+        let mut text = String::from("EXPLANATION OF BENEFITS - THIS IS NOT A BILL\n");
+        for r in rows {
+            text.push_str(&eob_row_text(r));
+            text.push('\n');
+        }
+        let header_text = header.as_ref().map(|h| {
+            format!(
+                "Claim totals: Billed {}  Plan paid {}  Your responsibility {}",
+                h.total_charges.clone().unwrap_or_default(),
+                h.plan_paid.clone().unwrap_or_default(),
+                h.patient_responsibility.clone().unwrap_or_default()
+            )
+        });
+        if let Some(t) = &header_text {
+            text.push_str(t);
+        }
+        case.documents.push(Document {
+            id: doc.into(),
+            name: format!("{doc}.txt"),
+            kind: DocKind::Eob,
+            pages: vec![Page { number: 1, text }],
+        });
+        for (i, r) in rows.iter().enumerate() {
+            case.records.push(Record::new(
+                RecordKind::EobLine,
+                i,
+                SourceRef {
+                    doc_id: doc.into(),
+                    page: 1,
+                    source_text: eob_row_text(r),
+                },
+                RecordData::Line(LineData {
+                    date: Some(r.date.into()),
+                    code: Some(r.code.into()),
+                    charge: Some(r.billed.into()),
+                    allowed: Some(r.allowed.into()),
+                    plan_paid: Some(r.paid.into()),
+                    patient_responsibility: Some(r.owed.into()),
+                    ..Default::default()
+                }),
+            ));
+        }
+        if let (Some(h), Some(t)) = (header, header_text) {
+            case.records.push(Record::new(
+                RecordKind::EobHeader,
+                0,
+                SourceRef {
+                    doc_id: doc.into(),
+                    page: 1,
+                    source_text: t,
                 },
                 RecordData::Header(h),
             ));

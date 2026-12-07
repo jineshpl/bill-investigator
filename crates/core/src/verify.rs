@@ -97,13 +97,13 @@ pub fn window_problem(record: &Record, window: &str) -> Option<String> {
         .map(|t| t.trim_end_matches('.').to_ascii_uppercase())
         .filter(|t| !t.is_empty())
         .collect();
-    match &line.code {
-        None => return Some("line has no code".into()),
-        Some(code) => {
-            let code = code.trim().to_ascii_uppercase();
-            if !tokens.contains(&code) {
-                return Some(format!("code {code} is not printed there"));
-            }
+    if line.code.is_none() && line.date.is_none() {
+        return Some("line has neither a code nor a date".into());
+    }
+    if let Some(code) = &line.code {
+        let code = code.trim().to_ascii_uppercase();
+        if !tokens.contains(&code) {
+            return Some(format!("code {code} is not printed there"));
         }
     }
     for m in &line.modifiers {
@@ -304,6 +304,27 @@ mod tests {
             verify_record(&line(row, lt), &doc()),
             Verification::Unverified(_)
         ));
+    }
+
+    #[test]
+    fn line_without_code_or_date_does_not_verify() {
+        let data = LineData {
+            charge: Some("$48.00".into()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            verify_record(&line(CBC_ROW, data), &doc()),
+            Verification::Unverified(_)
+        ));
+        let dated = LineData {
+            date: Some("10/13/2026".into()),
+            charge: Some("$48.00".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            verify_record(&line(CBC_ROW, dated), &doc()),
+            Verification::Verified
+        );
     }
 
     #[test]

@@ -78,6 +78,8 @@ pub struct LineData {
     pub units: Option<u32>,
     /// Billed amount.
     pub charge: Option<String>,
+    /// Bill only: what the bill says is still owed for this line.
+    pub balance: Option<String>,
     /// EOB only.
     pub allowed: Option<String>,
     /// EOB only.
@@ -96,6 +98,9 @@ impl LineData {
     pub fn plan_paid_value(&self) -> Option<Decimal> {
         self.plan_paid.as_deref().and_then(parse_money)
     }
+    pub fn balance_value(&self) -> Option<Decimal> {
+        self.balance.as_deref().and_then(parse_money)
+    }
     pub fn patient_responsibility_value(&self) -> Option<Decimal> {
         self.patient_responsibility.as_deref().and_then(parse_money)
     }
@@ -104,6 +109,7 @@ impl LineData {
     pub fn printed_amounts(&self) -> Vec<&str> {
         [
             &self.charge,
+            &self.balance,
             &self.allowed,
             &self.plan_paid,
             &self.patient_responsibility,
