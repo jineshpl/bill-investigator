@@ -58,7 +58,7 @@ const RULES: &str = "Rules:\n\
 - \"date\": the service date as printed. \"code\": the CPT/HCPCS code without modifiers. \"modifiers\": e.g. [\"RT\"] for 73560-RT, else [].\n\
 - \"units\": the printed unit count, or null if no units column.\n\
 - Use null for anything not printed on this page.\n\
-- \"header\": only if this page prints the totals block; \"source_text\" is that whole block. Otherwise null.";
+- \"totals\": if this page prints a totals block (e.g. Total charges, Adjustments, Payments, Balance due, or Claim totals), copy that whole block into \"source_text\" and fill in its amounts. If the page has no totals block, set \"source_text\" to \"\" and the amounts to null.";
 
 fn string_or_null() -> Value {
     json!({"type": ["string", "null"]})
@@ -104,7 +104,12 @@ fn header_schema(kind: DocKind) -> Value {
     for k in keys {
         props[*k] = string_or_null();
     }
-    json!({"type": ["object", "null"], "properties": props, "required": ["source_text"]})
+    let required: Vec<&str> = std::iter::once("source_text")
+        .chain(keys.iter().copied())
+        .collect();
+    // Required, not nullable: small models fill required fields far more
+    // reliably than they choose to fill an optional object.
+    json!({"type": "object", "properties": props, "required": required})
 }
 
 pub fn extract_request(doc: &Document, page: u32) -> ModelRequest {
@@ -120,13 +125,13 @@ pub fn extract_request(doc: &Document, page: u32) -> ModelRequest {
         "type": "object",
         "properties": {
             "lines": {"type": "array", "items": line_schema(kind)},
-            "header": header_schema(kind),
+            "totals": header_schema(kind),
         },
-        "required": ["lines", "header"]
+        "required": ["lines", "totals"]
     });
     if kind == DocKind::Bill {
         schema["properties"]["is_itemized"] = json!({"type": "boolean"});
-        schema["required"] = json!(["lines", "header", "is_itemized"]);
+        schema["required"] = json!(["lines", "totals", "is_itemized"]);
     }
     ModelRequest {
         task: format!(
@@ -151,7 +156,7 @@ pub fn extract_request(doc: &Document, page: u32) -> ModelRequest {
 struct PageOut {
     #[serde(default)]
     lines: Vec<LineOut>,
-    #[serde(default)]
+    #[serde(default, alias = "totals")]
     header: Option<HeaderOut>,
     #[serde(default)]
     is_itemized: Option<bool>,
@@ -408,6 +413,16 @@ mod tests {
         assert!(bill.prompt.contains("10/13/2026 85025 CBC 1 $48.00"));
         assert_eq!(bill.task, "extract_bill");
         assert!(bill.schema["properties"]["is_itemized"].is_object());
+        assert_eq!(
+            bill.schema["properties"]["totals"]["type"], "object",
+            "totals is never null"
+        );
+        assert!(
+            bill.schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("totals"))
+        );
         assert!(bill.schema["properties"]["lines"]["items"]["properties"]["balance"].is_object());
         let eob = extract_request(&doc(DocKind::Eob), 1);
         assert_eq!(eob.task, "extract_eob");
@@ -429,6 +444,21 @@ mod tests {
         });
         let p = parse_page(&doc(DocKind::Bill), 1, &reply).unwrap();
         assert_eq!(p.lines.len(), 2, "blank source_text dropped");
+        let none = json!({"lines": [], "totals": {"source_text": "", "total_charges": null}});
+        assert!(
+            parse_page(&doc(DocKind::Bill), 1, &none)
+                .unwrap()
+                .header
+                .is_none(),
+            "empty totals = none"
+        );
+        let named = json!({"lines": [], "totals": {"source_text": "Total $5.00", "total_charges": "$5.00"}});
+        assert!(
+            parse_page(&doc(DocKind::Bill), 1, &named)
+                .unwrap()
+                .header
+                .is_some()
+        );
         let (src, l) = &p.lines[0];
         assert_eq!(src.page, 1);
         assert_eq!(l.units, Some(1));

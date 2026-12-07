@@ -68,6 +68,9 @@ struct Args {
     /// Exit with an error if overall precision is below this (0–1).
     #[arg(long, default_value_t = 0.0)]
     min_precision: f64,
+    /// Print every extracted record of this case (e.g. case-003) and stop.
+    #[arg(long)]
+    dump: Option<String>,
     /// Exit with an error if overall recall is below this (0–1).
     #[arg(long, default_value_t = 0.0)]
     min_recall: f64,
@@ -175,10 +178,55 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
     }
 }
 
+/// Show what the model extracted for one case and whether each item verified.
+fn dump(case: &Case, backend: &dyn ModelBackend) {
+    let docs: Vec<_> = case
+        .files
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (name, text))| {
+            document_from_pages(&format!("doc{}", i + 1), name.clone(), text_pages(text)).ok()
+        })
+        .collect();
+    match investigate_documents(docs, backend, &mut |_| {}, &AtomicBool::new(false)) {
+        Err(e) => println!("error: {e}"),
+        Ok(inv) => {
+            for d in &inv.case.documents {
+                println!("{} → {:?}", d.name, d.kind);
+            }
+            for r in &inv.case.records {
+                println!(
+                    "\n{} {:?}\n  quote: {:?}\n  data: {}",
+                    r.id,
+                    r.verification,
+                    r.source.source_text,
+                    serde_json::to_string(&r.data).unwrap_or_default()
+                );
+            }
+            println!(
+                "\nfindings: {:?}",
+                inv.case
+                    .findings
+                    .iter()
+                    .map(|f| &f.rule)
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args = Args::parse();
     let backend = backend(&args);
     let cases = generate(args.cases, args.seed);
+    if let Some(id) = &args.dump {
+        let Some(case) = cases.iter().find(|c| &c.id == id) else {
+            eprintln!("no case {id}");
+            return ExitCode::FAILURE;
+        };
+        dump(case, backend.as_ref());
+        return ExitCode::SUCCESS;
+    }
     let mut results = vec![];
     for (i, case) in cases.iter().enumerate() {
         let r = run_case(case, backend.as_ref(), args.format);
