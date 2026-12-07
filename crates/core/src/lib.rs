@@ -5,6 +5,7 @@ pub mod checks;
 pub mod dates;
 pub mod extract;
 pub mod ingest;
+pub mod letter;
 pub mod model;
 pub mod money;
 #[cfg(any(test, feature = "pdfgen"))]

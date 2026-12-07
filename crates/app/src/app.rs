@@ -378,6 +378,14 @@ fn results(ui: &mut egui::Ui, inv: &Investigation) {
             if ui.button("Export JSON…").clicked() {
                 save(&to_json(inv), "bill-investigation.json", "JSON", "json");
             }
+            if let Some(letter) = bi_core::letter::draft_letter(case)
+                && ui
+                    .button("Draft letter…")
+                    .on_hover_text("A letter to the billing office listing each question, with placeholders to fill in")
+                    .clicked()
+            {
+                save(&letter, "billing-review-letter.txt", "Text", "txt");
+            }
             if ui.button("Export report…").clicked() {
                 save(&to_markdown(inv), "bill-investigation.md", "Markdown", "md");
             }
@@ -596,6 +604,7 @@ mod tests {
         h.get_by_label("Balance due is higher than the EOB patient responsibility");
         h.get_by_label("Billed line 36415 not found on the EOB");
         h.get_by_label("$90.00");
+        h.get_by_label("Draft letter…");
         h.get_all_by_label("Evidence").next().unwrap().click();
         h.run_steps(3);
         h.get_by_label_contains("Total charges $435.00");
