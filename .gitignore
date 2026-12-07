@@ -1,1 +1,12 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+# Generated and local data
+out/
+data/
+work/
+*.bundle
+.env
+# Tooling
 .superpowers/
