@@ -2,7 +2,10 @@
 
 pub mod checks;
 pub mod dates;
+pub mod ingest;
 pub mod model;
 pub mod money;
+#[cfg(any(test, feature = "pdfgen"))]
+pub mod pdfgen;
 pub mod reference;
 pub mod verify;
