@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub const DEFAULT_URL: &str = "http://127.0.0.1:11434";
+/// Longest reply a model may write. A page of line items needs far less.
+pub const MAX_OUTPUT_TOKENS: u32 = 4096;
 pub const DEFAULT_MODEL: &str = "qwen2.5:7b-instruct";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,7 +91,8 @@ impl OllamaBackend {
             ],
             "stream": false,
             "format": req.schema,
-            "options": {"temperature": 0, "num_ctx": self.config.num_ctx},
+            // A cap on output stops a looping model long before the timeout.
+            "options": {"temperature": 0, "num_ctx": self.config.num_ctx, "num_predict": MAX_OUTPUT_TOKENS},
         })
     }
 }
@@ -240,6 +243,7 @@ mod tests {
         assert_eq!(body["format"], req().schema);
         assert_eq!(body["messages"][1]["content"], "doc text");
         assert_eq!(body["options"]["temperature"], 0);
+        assert_eq!(body["options"]["num_predict"], MAX_OUTPUT_TOKENS);
     }
 
     #[test]

@@ -48,6 +48,19 @@ pub fn dates_in(text: &str) -> Vec<NaiveDate> {
         .collect()
 }
 
+/// Every date printed in `text`, as printed and as parsed.
+pub fn printed_dates(text: &str) -> Vec<(String, NaiveDate)> {
+    DATE_LIKE
+        .find_iter(text)
+        .filter_map(|m| {
+            Some((
+                m.as_str().to_string(),
+                parse_date(&m.as_str().replace('.', ""))?,
+            ))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

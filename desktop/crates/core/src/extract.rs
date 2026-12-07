@@ -325,10 +325,15 @@ pub fn parse_page(doc: &Document, page: u32, reply: &Value) -> Result<PageRecord
             DocKind::Bill => Some(out.is_itemized.unwrap_or(true) || !rec.lines.is_empty()),
             _ => None,
         };
+        // An account or claim number is short and prints no amounts; anything
+        // else is the model putting the wrong text in the field.
+        let account = h
+            .account_or_claim
+            .filter(|a| a.chars().count() <= 40 && money_tokens(a).is_empty());
         rec.header = Some((
             src(h.source_text),
             HeaderData {
-                account_or_claim: h.account_or_claim,
+                account_or_claim: account,
                 total_charges: h.total_charges,
                 adjustments: h.adjustments,
                 payments: h.payments,
@@ -503,13 +508,24 @@ mod tests {
                 .is_none(),
             "empty totals = none"
         );
-        let named = json!({"lines": [], "totals": {"source_text": "Total $5.00", "total_charges": "$5.00"}});
-        assert!(
-            parse_page(&doc(DocKind::Bill), 1, &named)
-                .unwrap()
-                .header
-                .is_some()
+        let named = json!({"lines": [], "totals": {"source_text": "Total $5.00", "total_charges": "$5.00",
+            "account_or_claim": "Total charges $5.00  Balance due $5.00"}});
+        let h = parse_page(&doc(DocKind::Bill), 1, &named)
+            .unwrap()
+            .header
+            .unwrap()
+            .1;
+        assert_eq!(
+            h.account_or_claim, None,
+            "a totals line is not an account number"
         );
+        let ok = json!({"lines": [], "totals": {"source_text": "Total $5.00", "account_or_claim": "SAMPLE-2002"}});
+        let h = parse_page(&doc(DocKind::Bill), 1, &ok)
+            .unwrap()
+            .header
+            .unwrap()
+            .1;
+        assert_eq!(h.account_or_claim.as_deref(), Some("SAMPLE-2002"));
         let (src, l) = &p.lines[0];
         assert_eq!(src.page, 1);
         assert_eq!(l.units, Some(1));

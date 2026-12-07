@@ -103,6 +103,7 @@ impl ModelBackend for OpenAiBackend {
                 {"role": "user", "content": req.prompt},
             ],
             "temperature": 0,
+            "max_tokens": crate::ollama::MAX_OUTPUT_TOKENS,
             "stream": false,
             "response_format": {
                 "type": "json_schema",
@@ -240,6 +241,7 @@ mod tests {
             json!({"type": "object"})
         );
         assert_eq!(body["model"], "qwen");
+        assert_eq!(body["max_tokens"], crate::ollama::MAX_OUTPUT_TOKENS);
     }
 
     #[test]
