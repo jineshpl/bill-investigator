@@ -1,0 +1,14 @@
+LAKESIDE MEDICAL GROUP (fictional)
+PATIENT STATEMENT
+Patient: Alex Sample          Account: SAMPLE-2002
+Statement date: 12/01/2026
+
+Date        Code      Description                       Units      Charge
+11/03/2026  99214     Office visit, moderate            1         $240.00
+11/03/2026  80053     Metabolic panel                   1          $95.00
+11/03/2026  36415     Blood draw                        1          $15.00
+11/03/2026  93000     Electrocardiogram                 1          $85.00
+
+Total charges $435.00  Adjustments (145.00)  Payments $152.00  Balance due $138.00
+
+Questions about this statement? Call the billing office at 555-0100.

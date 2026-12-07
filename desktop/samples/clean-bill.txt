@@ -1,0 +1,12 @@
+MAPLE STREET PEDIATRICS (fictional)
+PATIENT STATEMENT
+Patient: Alex Sample          Account: SAMPLE-3003
+Statement date: 11/20/2026
+
+Date        Code      Description                       Units      Charge
+11/05/2026  99213     Office visit, established         1         $165.00
+11/05/2026  81001     Urinalysis                        1          $22.00
+
+Total charges $187.00  Adjustments (12.00)  Payments $50.00  Balance due $125.00
+
+Questions about this statement? Call the billing office at 555-0100.

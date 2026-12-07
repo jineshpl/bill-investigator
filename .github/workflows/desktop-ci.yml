@@ -1,0 +1,54 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/desktop-*.yml"]
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/desktop-*.yml"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    working-directory: desktop
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: OCR tools (exercises the scanned-PDF path)
+        run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr poppler-utils
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --workspace
+      - name: Eval harness against the oracle reader (text and PDF)
+        run: |
+          cargo run -q -p bi-eval -- --format text --min-precision 1 --min-recall 1
+          cargo run -q -p bi-eval -- --format pdf --min-precision 1 --min-recall 1
+
+  build:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - run: cargo build --workspace

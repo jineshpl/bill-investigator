@@ -1,0 +1,10 @@
+SUMMIT HEALTH PLAN (fictional)
+EXPLANATION OF BENEFITS - THIS IS NOT A BILL
+Member: Alex Sample          Claim: CLM-SAMPLE-77
+
+Date        Code        Billed   Allowed  Plan paid   You owe
+11/03/2026  99214      $240.00   $150.00    $120.00    $30.00
+11/03/2026  80053       $95.00    $40.00     $32.00     $8.00
+11/03/2026  93000       $85.00    $50.00     $40.00    $10.00
+
+Claim totals: Billed $420.00  Plan paid $192.00  Your responsibility $48.00
