@@ -10,7 +10,7 @@ use std::ops::Range;
 use rust_decimal::Decimal;
 
 use crate::dates::{dates_in, parse_date};
-use crate::model::{Case, Document, Record, RecordData, Verification};
+use crate::model::{Case, Document, Record, RecordData, RecordKind, Verification};
 use crate::money::{money_tokens, parse_money};
 
 /// Minimum similarity (0–1) for a fuzzy match of the quote against the page.
@@ -245,6 +245,7 @@ pub fn verify_case(case: &mut Case) {
         };
         case.records[i].verification = v;
         drop_invented_modifiers(case, i);
+        take_charge_from_row(case, i);
         fill_date_from_row(case, i);
     }
 }
@@ -290,6 +291,47 @@ fn drop_invented_modifiers(case: &mut Case, i: usize) {
     let mut fixed = case.records[i].clone();
     if let RecordData::Line(l) = &mut fixed.data {
         l.modifiers.clear();
+    }
+    let v = verify_record(&fixed, doc);
+    if v == Verification::Verified {
+        fixed.verification = v;
+        case.records[i] = fixed;
+    }
+}
+
+/// A bill line whose only problem is its charge, quoting a row that prints
+/// exactly one amount, takes that amount as its charge: on a bill row with a
+/// single amount, that amount is the charge. Rows with several amounts (like
+/// EOB rows) are never guessed at.
+fn take_charge_from_row(case: &mut Case, i: usize) {
+    let r = &case.records[i];
+    let Verification::Unverified(why) = &r.verification else {
+        return;
+    };
+    if r.kind != RecordKind::BillLine || !why.starts_with("amount ") {
+        return;
+    }
+    let Some(line) = r.line() else { return };
+    if line.charge.is_none() || line.printed_amounts().len() != 1 {
+        return;
+    }
+    let Some(doc) = case.document(r.doc_id()) else {
+        return;
+    };
+    let Some(page) = doc.page(r.source.page) else {
+        return;
+    };
+    let windows = line_windows(&page.text, &r.source.source_text);
+    let [(_, text)] = windows.as_slice() else {
+        return;
+    };
+    let amounts = crate::money::printed_amounts(text);
+    let [amount] = amounts.as_slice() else {
+        return;
+    };
+    let mut fixed = r.clone();
+    if let RecordData::Line(l) = &mut fixed.data {
+        l.charge = Some((*amount).to_string());
     }
     let v = verify_record(&fixed, doc);
     if v == Verification::Verified {
@@ -662,6 +704,52 @@ mod tests {
             "RT printed, LT claimed"
         );
         assert_eq!(case.records[0].line().unwrap().modifiers, vec!["LT"]);
+    }
+
+    #[test]
+    fn wrong_charge_is_taken_from_a_single_amount_row_only() {
+        let mut case = Case {
+            documents: vec![doc()],
+            records: vec![line(CBC_ROW, cbc("$240.00"))],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(case.records[0].is_verified());
+        assert_eq!(
+            case.records[0].line().unwrap().charge.as_deref(),
+            Some("$48.00")
+        );
+        // A row with two amounts is ambiguous: no repair.
+        let two = "10/13/2026  85025  CBC  1  $48.00  $20.00";
+        let mut case = Case {
+            documents: vec![Document {
+                pages: vec![Page {
+                    number: 1,
+                    text: two.into(),
+                }],
+                ..doc()
+            }],
+            records: vec![line(two, cbc("$240.00"))],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(matches!(
+            case.records[0].verification,
+            Verification::Unverified(_)
+        ));
+        // The code must still be right: a wrong code is not repaired.
+        let mut wrong_code = cbc("$240.00");
+        wrong_code.code = Some("99213".into());
+        let mut case = Case {
+            documents: vec![doc()],
+            records: vec![line(CBC_ROW, wrong_code)],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(matches!(
+            case.records[0].verification,
+            Verification::Unverified(_)
+        ));
     }
 
     #[test]
