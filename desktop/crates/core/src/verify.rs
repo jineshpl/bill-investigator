@@ -246,6 +246,7 @@ pub fn verify_case(case: &mut Case) {
         case.records[i].verification = v;
         drop_invented_modifiers(case, i);
         take_charge_from_row(case, i);
+        fill_totals_from_labels(case, i);
         fill_date_from_row(case, i);
     }
 }
@@ -337,6 +338,89 @@ fn take_charge_from_row(case: &mut Case, i: usize) {
     if v == Verification::Verified {
         fixed.verification = v;
         case.records[i] = fixed;
+    }
+}
+
+/// Labels that introduce each totals amount on bills and EOBs, longest first.
+const TOTALS_LABELS: &[(&str, &[&str])] = &[
+    (
+        "total_charges",
+        &[
+            "claim total billed",
+            "total charges",
+            "total billed",
+            "billed",
+        ],
+    ),
+    ("adjustments", &["adjustments", "adjustment"]),
+    ("payments", &["payments", "payment"]),
+    ("balance_due", &["balance due", "amount due"]),
+    ("plan_paid", &["plan paid", "paid by plan"]),
+    (
+        "patient_responsibility",
+        &[
+            "your responsibility",
+            "patient responsibility",
+            "you may owe",
+            "you owe",
+        ],
+    ),
+];
+
+/// The amount printed right after `label` in `text` (case-insensitive).
+fn labelled_amount<'a>(text: &'a str, label: &str) -> Option<&'a str> {
+    let lower = text.to_ascii_lowercase();
+    let at = lower.find(label)? + label.len();
+    let rest = text[at..].trim_start_matches([':', ' ']);
+    let amounts = crate::money::printed_amounts(rest);
+    let first = *amounts.first()?;
+    // The amount must come straight after the label, not further along.
+    rest.trim_start()
+        .starts_with(first.chars().next()?)
+        .then_some(first)
+}
+
+/// A verified totals block whose amounts the model left empty takes the
+/// amounts its printed labels show ("Total charges: 430.00"). Read from the
+/// page; fields the model filled are never changed.
+fn fill_totals_from_labels(case: &mut Case, i: usize) {
+    let r = &case.records[i];
+    if !r.is_verified() || r.header().is_none() {
+        return;
+    }
+    let Some(page) = case
+        .document(r.doc_id())
+        .and_then(|d| d.page(r.source.page))
+    else {
+        return;
+    };
+    let Some((_, text)) = line_windows(&page.text, &r.source.source_text)
+        .into_iter()
+        .next()
+    else {
+        return;
+    };
+    let kind = r.kind;
+    let RecordData::Header(h) = &mut case.records[i].data else {
+        return;
+    };
+    for (field, labels) in TOTALS_LABELS {
+        let slot = match *field {
+            "total_charges" => &mut h.total_charges,
+            "adjustments" if kind == RecordKind::BillHeader => &mut h.adjustments,
+            "payments" if kind == RecordKind::BillHeader => &mut h.payments,
+            "balance_due" if kind == RecordKind::BillHeader => &mut h.balance_due,
+            "plan_paid" if kind == RecordKind::EobHeader => &mut h.plan_paid,
+            "patient_responsibility" if kind == RecordKind::EobHeader => {
+                &mut h.patient_responsibility
+            }
+            _ => continue,
+        };
+        if slot.is_none()
+            && let Some(amount) = labels.iter().find_map(|l| labelled_amount(&text, l))
+        {
+            *slot = Some(amount.to_string());
+        }
     }
 }
 
@@ -750,6 +834,56 @@ mod tests {
             case.records[0].verification,
             Verification::Unverified(_)
         ));
+    }
+
+    #[test]
+    fn empty_totals_fields_are_read_from_their_labels() {
+        let block =
+            "Total charges: 430.00   Adjustments: -0.00   Payments: -0.00   Amount due: 430.00";
+        let d = Document {
+            pages: vec![Page {
+                number: 1,
+                text: block.into(),
+            }],
+            ..doc()
+        };
+        let header = Record::new(
+            RecordKind::BillHeader,
+            0,
+            SourceRef {
+                doc_id: "bill".into(),
+                page: 1,
+                source_text: block.into(),
+            },
+            RecordData::Header(HeaderData {
+                total_charges: Some("$430.00".into()),
+                ..Default::default()
+            }),
+        );
+        let mut case = Case {
+            documents: vec![d],
+            records: vec![header],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        let h = case.records[0].header().unwrap();
+        assert_eq!(
+            h.total_charges.as_deref(),
+            Some("$430.00"),
+            "filled fields are kept"
+        );
+        assert_eq!(h.adjustments.as_deref(), Some("-0.00"));
+        assert_eq!(h.balance_due.as_deref(), Some("430.00"));
+        assert_eq!(h.plan_paid, None, "EOB fields stay empty on a bill");
+        assert_eq!(
+            labelled_amount("Claim total billed 78.00   Plan paid 37.44", "plan paid"),
+            Some("37.44")
+        );
+        assert_eq!(
+            labelled_amount("Payments received (see below)  Total 5.00", "payments"),
+            None,
+            "not straight after"
+        );
     }
 
     #[test]
