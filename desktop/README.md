@@ -18,6 +18,9 @@ on the page.
 
 ![Bill Investigator showing two findings for a bill and EOB that disagree](docs/screenshot.png)
 
+*Above: the app reading a bill and EOB with `qwen2.5:3b-instruct` running
+locally in Ollama, on a CPU-only machine.*
+
 Every piece of evidence opens on its page, highlighted, so you can check it
 yourself:
 
@@ -38,10 +41,12 @@ from source:
 2. Install [Ollama](https://ollama.com) and pull a model that follows JSON schemas well:
 
    ```sh
-   ollama pull qwen2.5:7b-instruct
+   ollama pull qwen2.5:3b-instruct
    ```
 
-   Any chat model Ollama serves will work; pick it in **Settings**. Already
+   That's the default: on the eval it found every planted error type with
+   no false alarms, and it runs on a CPU. Any chat model Ollama serves
+   will work; pick it in **Settings**. Already
    running llama.cpp's `llama-server`, LM Studio or vLLM? Choose
    **Local server with an OpenAI-style API** in Settings and enter its
    address (e.g. `http://127.0.0.1:8080/v1`). Larger
@@ -128,26 +133,30 @@ files ─▶ ingest ─▶ classify ─▶ extract (per page) ─▶ verify ─�
 
 ## Which local model is good enough?
 
-`bi-eval` scores any local model on a synthetic corpus of bills and EOBs
-with known planted errors (duplicates, wrong totals, unusual units, balances
+`bi-eval` scores any local model on a synthetic corpus of bills and EOBs,
+printed in more than one layout (date-first with `$` amounts; code-first
+with month-name dates, plain amounts and an EOB that prints the service
+date once per claim), with known planted errors (duplicates, wrong totals, unusual units, balances
 above the EOB, services missing from the EOB, and clean controls), and
 reports per-rule precision and recall, how many extracted items verified,
 and time per case:
 
 ```sh
-cargo run --release -p bi-eval -- --engine ollama --model qwen2.5:7b-instruct --format pdf
+cargo run --release -p bi-eval -- --engine ollama --model qwen2.5:3b-instruct --format pdf
 cargo run --release -p bi-eval -- --engine openai --url http://127.0.0.1:8080/v1
 ```
 
 Measured with a real local model (`qwen2.5:3b-instruct`, CPU only), the
 app went from 22% to 100% recall over four rounds of fixes driven by this
-harness, and scored 100% precision and recall on a held-out corpus. The
+harness. On a second, code-first layout and corpora it was never tuned on
+(read from PDFs), it scored 100% precision with 96–100% recall. The
 progression is in [docs/eval-results.md](docs/eval-results.md).
 
 `--cache-dir` keeps replies so re-runs are free, `--out report.json` saves
 the details, and `--min-precision` / `--min-recall` turn it into a gate. CI
-runs it against the built-in sample reader, which must score 100%: that
-checks the corpus labels and the whole pipeline, including PDF extraction.
+runs it with `--engine oracle`, which answers from the corpus's ground
+truth and must score 100% in every layout and format: that checks the
+corpus labels and the whole pipeline, including PDF extraction.
 
 ## Development
 

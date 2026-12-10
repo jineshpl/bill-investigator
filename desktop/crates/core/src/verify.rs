@@ -10,7 +10,7 @@ use std::ops::Range;
 use rust_decimal::Decimal;
 
 use crate::dates::{dates_in, parse_date};
-use crate::model::{Case, Document, Record, RecordData, Verification};
+use crate::model::{Case, Document, Record, RecordData, RecordKind, Verification};
 use crate::money::{money_tokens, parse_money};
 
 /// Minimum similarity (0–1) for a fuzzy match of the quote against the page.
@@ -111,15 +111,18 @@ pub fn find_windows(page_norm: &str, snippet: &str) -> Vec<Range<usize>> {
     if !exact.is_empty() {
         return exact;
     }
-    best_fuzzy(&hay, &snip)
-        .map(|r| vec![widen(page_norm, r)])
-        .unwrap_or_default()
+    fuzzy_matches(&hay, &snip)
+        .into_iter()
+        .map(|r| widen(page_norm, r))
+        .collect()
 }
 
-fn best_fuzzy(hay: &str, snip: &str) -> Option<Range<usize>> {
+/// Every separate place `snip` matches `hay` at or above [`MATCH_THRESHOLD`],
+/// best first. Two identical printed rows are two matches.
+fn fuzzy_matches(hay: &str, snip: &str) -> Vec<Range<usize>> {
     let snip_chars = snip.chars().count();
     let starts = std::iter::once(0).chain(hay.match_indices(' ').map(|(i, _)| i + 1));
-    let mut best: Option<(f64, Range<usize>)> = None;
+    let mut found: Vec<(f64, Range<usize>)> = vec![];
     for start in starts {
         if start >= hay.len() {
             break;
@@ -132,12 +135,20 @@ fn best_fuzzy(hay: &str, snip: &str) -> Option<Range<usize>> {
                 .nth(len)
                 .map_or(hay.len(), |(i, _)| start + i);
             let score = strsim::normalized_levenshtein(&hay[start..end], snip);
-            if score >= MATCH_THRESHOLD && best.as_ref().is_none_or(|(b, _)| score > *b) {
-                best = Some((score, start..end));
+            if score >= MATCH_THRESHOLD {
+                found.push((score, start..end));
             }
         }
     }
-    best.map(|(_, r)| r)
+    // Best first, then keep only matches that don't overlap a better one.
+    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.start.cmp(&b.1.start)));
+    let mut kept: Vec<Range<usize>> = vec![];
+    for (_, r) in found {
+        if kept.iter().all(|k| r.end <= k.start || r.start >= k.end) {
+            kept.push(r);
+        }
+    }
+    kept
 }
 
 /// Why `record` does not hold up in `window` (a stretch of page text), or `None` if it does.
@@ -233,7 +244,183 @@ pub fn verify_case(case: &mut Case) {
             None => Verification::Unverified(format!("document {doc_id} is not loaded")),
         };
         case.records[i].verification = v;
+        drop_invented_modifiers(case, i);
+        take_charge_from_row(case, i);
+        fill_totals_from_labels(case, i);
         fill_date_from_row(case, i);
+    }
+}
+
+/// Models sometimes add a modifier the page doesn't print. If that is the
+/// only thing wrong, and the printed row shows no modifier at all, the
+/// invented modifier is removed (a claim the page doesn't support) and the
+/// record is verified again. A row that prints a different modifier stays
+/// unverified.
+fn drop_invented_modifiers(case: &mut Case, i: usize) {
+    let r = &case.records[i];
+    let Verification::Unverified(why) = &r.verification else {
+        return;
+    };
+    if !why.starts_with("modifier ") || r.line().is_none_or(|l| l.modifiers.is_empty()) {
+        return;
+    }
+    let Some(doc) = case.document(r.doc_id()) else {
+        return;
+    };
+    let Some(page) = doc.page(r.source.page) else {
+        return;
+    };
+    let code = r
+        .line()
+        .and_then(|l| l.code.clone())
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let row_has_modifier =
+        line_windows(&page.text, &r.source.source_text)
+            .iter()
+            .any(|(_, text)| {
+                text.to_ascii_uppercase()
+                    .match_indices(&format!("{code}-"))
+                    .any(|(at, m)| {
+                        let rest = &text[at + m.len()..];
+                        rest.len() >= 2 && rest[..2].chars().all(|c| c.is_ascii_alphanumeric())
+                    })
+            });
+    if row_has_modifier {
+        return;
+    }
+    let mut fixed = case.records[i].clone();
+    if let RecordData::Line(l) = &mut fixed.data {
+        l.modifiers.clear();
+    }
+    let v = verify_record(&fixed, doc);
+    if v == Verification::Verified {
+        fixed.verification = v;
+        case.records[i] = fixed;
+    }
+}
+
+/// A bill line whose only problem is its charge, quoting a row that prints
+/// exactly one amount, takes that amount as its charge: on a bill row with a
+/// single amount, that amount is the charge. Rows with several amounts (like
+/// EOB rows) are never guessed at.
+fn take_charge_from_row(case: &mut Case, i: usize) {
+    let r = &case.records[i];
+    let Verification::Unverified(why) = &r.verification else {
+        return;
+    };
+    if r.kind != RecordKind::BillLine || !why.starts_with("amount ") {
+        return;
+    }
+    let Some(line) = r.line() else { return };
+    if line.charge.is_none() || line.printed_amounts().len() != 1 {
+        return;
+    }
+    let Some(doc) = case.document(r.doc_id()) else {
+        return;
+    };
+    let Some(page) = doc.page(r.source.page) else {
+        return;
+    };
+    let windows = line_windows(&page.text, &r.source.source_text);
+    let [(_, text)] = windows.as_slice() else {
+        return;
+    };
+    let amounts = crate::money::printed_amounts(text);
+    let [amount] = amounts.as_slice() else {
+        return;
+    };
+    let mut fixed = r.clone();
+    if let RecordData::Line(l) = &mut fixed.data {
+        l.charge = Some((*amount).to_string());
+    }
+    let v = verify_record(&fixed, doc);
+    if v == Verification::Verified {
+        fixed.verification = v;
+        case.records[i] = fixed;
+    }
+}
+
+/// Labels that introduce each totals amount on bills and EOBs, longest first.
+const TOTALS_LABELS: &[(&str, &[&str])] = &[
+    (
+        "total_charges",
+        &[
+            "claim total billed",
+            "total charges",
+            "total billed",
+            "billed",
+        ],
+    ),
+    ("adjustments", &["adjustments", "adjustment"]),
+    ("payments", &["payments", "payment"]),
+    ("balance_due", &["balance due", "amount due"]),
+    ("plan_paid", &["plan paid", "paid by plan"]),
+    (
+        "patient_responsibility",
+        &[
+            "your responsibility",
+            "patient responsibility",
+            "you may owe",
+            "you owe",
+        ],
+    ),
+];
+
+/// The amount printed right after `label` in `text` (case-insensitive).
+fn labelled_amount<'a>(text: &'a str, label: &str) -> Option<&'a str> {
+    let lower = text.to_ascii_lowercase();
+    let at = lower.find(label)? + label.len();
+    let rest = text[at..].trim_start_matches([':', ' ']);
+    let amounts = crate::money::printed_amounts(rest);
+    let first = *amounts.first()?;
+    // The amount must come straight after the label, not further along.
+    rest.trim_start()
+        .starts_with(first.chars().next()?)
+        .then_some(first)
+}
+
+/// A verified totals block whose amounts the model left empty takes the
+/// amounts its printed labels show ("Total charges: 430.00"). Read from the
+/// page; fields the model filled are never changed.
+fn fill_totals_from_labels(case: &mut Case, i: usize) {
+    let r = &case.records[i];
+    if !r.is_verified() || r.header().is_none() {
+        return;
+    }
+    let Some(page) = case
+        .document(r.doc_id())
+        .and_then(|d| d.page(r.source.page))
+    else {
+        return;
+    };
+    let Some((_, text)) = line_windows(&page.text, &r.source.source_text)
+        .into_iter()
+        .next()
+    else {
+        return;
+    };
+    let kind = r.kind;
+    let RecordData::Header(h) = &mut case.records[i].data else {
+        return;
+    };
+    for (field, labels) in TOTALS_LABELS {
+        let slot = match *field {
+            "total_charges" => &mut h.total_charges,
+            "adjustments" if kind == RecordKind::BillHeader => &mut h.adjustments,
+            "payments" if kind == RecordKind::BillHeader => &mut h.payments,
+            "balance_due" if kind == RecordKind::BillHeader => &mut h.balance_due,
+            "plan_paid" if kind == RecordKind::EobHeader => &mut h.plan_paid,
+            "patient_responsibility" if kind == RecordKind::EobHeader => {
+                &mut h.patient_responsibility
+            }
+            _ => continue,
+        };
+        if slot.is_none()
+            && let Some(amount) = labels.iter().find_map(|l| labelled_amount(&text, l))
+        {
+            *slot = Some(amount.to_string());
+        }
     }
 }
 
@@ -548,6 +735,155 @@ mod tests {
         };
         verify_case(&mut case);
         assert_eq!(case.records[0].line().unwrap().date, None);
+    }
+
+    #[test]
+    fn fuzzy_matching_finds_every_identical_row() {
+        let page = "Service Date Description Qty Amount\n\
+                    99214  Feb 24, 2026  Office visit  1  240.00\n\
+                    99214  Feb 24, 2026  Office visit  1  240.00\n\
+                    36415  Feb 24, 2026  Blood draw    1   15.00";
+        // The quote adds a "$" the page doesn't print, so only fuzzy matching applies.
+        let w = find_windows(
+            &normalize(page),
+            "99214  Feb 24, 2026  Office visit  1  $240.00",
+        );
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert_eq!(
+            line_windows(page, "99214 Feb 24, 2026 Office visit 1 $240.00").len(),
+            2
+        );
+    }
+
+    #[test]
+    fn invented_modifier_is_dropped_but_a_different_printed_one_is_not() {
+        let mut invented = cbc("$48.00");
+        invented.modifiers = vec!["RT".into()];
+        let mut case = Case {
+            documents: vec![doc()],
+            records: vec![line(CBC_ROW, invented)],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(case.records[0].is_verified());
+        assert!(case.records[0].line().unwrap().modifiers.is_empty());
+
+        let xray_row = "10/13/2026  73560-RT Knee x-ray         1      $210.00";
+        let lt = LineData {
+            date: Some("10/13/2026".into()),
+            code: Some("73560".into()),
+            modifiers: vec!["LT".into()],
+            units: Some(1),
+            charge: Some("$210.00".into()),
+            ..Default::default()
+        };
+        let mut case = Case {
+            documents: vec![doc()],
+            records: vec![line(xray_row, lt)],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(
+            matches!(case.records[0].verification, Verification::Unverified(_)),
+            "RT printed, LT claimed"
+        );
+        assert_eq!(case.records[0].line().unwrap().modifiers, vec!["LT"]);
+    }
+
+    #[test]
+    fn wrong_charge_is_taken_from_a_single_amount_row_only() {
+        let mut case = Case {
+            documents: vec![doc()],
+            records: vec![line(CBC_ROW, cbc("$240.00"))],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(case.records[0].is_verified());
+        assert_eq!(
+            case.records[0].line().unwrap().charge.as_deref(),
+            Some("$48.00")
+        );
+        // A row with two amounts is ambiguous: no repair.
+        let two = "10/13/2026  85025  CBC  1  $48.00  $20.00";
+        let mut case = Case {
+            documents: vec![Document {
+                pages: vec![Page {
+                    number: 1,
+                    text: two.into(),
+                }],
+                ..doc()
+            }],
+            records: vec![line(two, cbc("$240.00"))],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(matches!(
+            case.records[0].verification,
+            Verification::Unverified(_)
+        ));
+        // The code must still be right: a wrong code is not repaired.
+        let mut wrong_code = cbc("$240.00");
+        wrong_code.code = Some("99213".into());
+        let mut case = Case {
+            documents: vec![doc()],
+            records: vec![line(CBC_ROW, wrong_code)],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(matches!(
+            case.records[0].verification,
+            Verification::Unverified(_)
+        ));
+    }
+
+    #[test]
+    fn empty_totals_fields_are_read_from_their_labels() {
+        let block =
+            "Total charges: 430.00   Adjustments: -0.00   Payments: -0.00   Amount due: 430.00";
+        let d = Document {
+            pages: vec![Page {
+                number: 1,
+                text: block.into(),
+            }],
+            ..doc()
+        };
+        let header = Record::new(
+            RecordKind::BillHeader,
+            0,
+            SourceRef {
+                doc_id: "bill".into(),
+                page: 1,
+                source_text: block.into(),
+            },
+            RecordData::Header(HeaderData {
+                total_charges: Some("$430.00".into()),
+                ..Default::default()
+            }),
+        );
+        let mut case = Case {
+            documents: vec![d],
+            records: vec![header],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        let h = case.records[0].header().unwrap();
+        assert_eq!(
+            h.total_charges.as_deref(),
+            Some("$430.00"),
+            "filled fields are kept"
+        );
+        assert_eq!(h.adjustments.as_deref(), Some("-0.00"));
+        assert_eq!(h.balance_due.as_deref(), Some("430.00"));
+        assert_eq!(h.plan_paid, None, "EOB fields stay empty on a bill");
+        assert_eq!(
+            labelled_amount("Claim total billed 78.00   Plan paid 37.44", "plan paid"),
+            Some("37.44")
+        );
+        assert_eq!(
+            labelled_amount("Payments received (see below)  Total 5.00", "payments"),
+            None,
+            "not straight after"
+        );
     }
 
     #[test]

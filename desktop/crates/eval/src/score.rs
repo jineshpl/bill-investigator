@@ -26,6 +26,7 @@ impl RuleStats {
 pub struct CaseResult {
     pub id: String,
     pub scenario: String,
+    pub layout: String,
     pub expected: Vec<String>,
     pub found: Vec<String>,
     pub records: usize,
@@ -139,9 +140,10 @@ impl Report {
             s.push_str("\nCases not exactly right:\n\n");
             for c in misses {
                 s.push_str(&format!(
-                    "- {} ({}): expected {:?}, found {:?}{}\n",
+                    "- {} ({}, {} layout): expected {:?}, found {:?}{}\n",
                     c.id,
                     c.scenario,
+                    c.layout,
                     c.expected,
                     c.found,
                     c.error
@@ -163,6 +165,7 @@ mod tests {
         CaseResult {
             id: "c".into(),
             scenario: "s".into(),
+            layout: "classic".into(),
             expected: expected.iter().map(|s| s.to_string()).collect(),
             found: found.iter().map(|s| s.to_string()).collect(),
             records: 4,

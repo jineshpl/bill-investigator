@@ -69,8 +69,8 @@ static MONEY_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid regex")
 });
 
-/// Every money amount printed in `text`, in order. Signs are kept.
-pub fn money_tokens(text: &str) -> Vec<Decimal> {
+/// Every money amount printed in `text`, as printed, in order.
+pub fn printed_amounts(text: &str) -> Vec<&str> {
     MONEY_TOKEN
         .find_iter(text)
         .filter(|m| {
@@ -81,8 +81,29 @@ pub fn money_tokens(text: &str) -> Vec<Decimal> {
             !before.is_some_and(|c| c.is_ascii_digit() || c == '.')
                 && !after.is_some_and(|c| c.is_ascii_digit())
         })
-        .filter_map(|m| parse_money(m.as_str()))
+        .map(|m| m.as_str().trim())
         .collect()
+}
+
+/// Every money amount printed in `text`, in order. Signs are kept.
+pub fn money_tokens(text: &str) -> Vec<Decimal> {
+    printed_amounts(text)
+        .into_iter()
+        .filter_map(parse_money)
+        .collect()
+}
+
+/// An amount field as a model filled it: `"$48.00"` stays; `"Plan paid 37.44"`
+/// becomes `"37.44"` when it holds exactly one amount; anything else is kept
+/// as is (and will fail verification).
+pub fn amount_field(value: &str) -> String {
+    if parse_money(value).is_some() {
+        return value.trim().to_string();
+    }
+    match printed_amounts(value).as_slice() {
+        [one] => (*one).to_string(),
+        _ => value.trim().to_string(),
+    }
 }
 
 /// Format an amount the way the app shows it to people: `$1,234.56`, `-$5.00`.
@@ -156,6 +177,18 @@ mod tests {
         assert_eq!(money_tokens("charge 148.00"), vec![dec!(148.00)]);
         assert_eq!(money_tokens("total $1,048.00"), vec![dec!(1048.00)]);
         assert_eq!(money_tokens("ref 12345.678"), Vec::<Decimal>::new());
+    }
+
+    #[test]
+    fn amount_fields_lose_their_labels() {
+        assert_eq!(amount_field("$48.00"), "$48.00");
+        assert_eq!(amount_field("Claim total billed 78.00"), "78.00");
+        assert_eq!(amount_field("Adjustments (31.20)"), "(31.20)");
+        assert_eq!(
+            amount_field("48.00 or 50.00"),
+            "48.00 or 50.00",
+            "ambiguous stays and won't verify"
+        );
     }
 
     #[test]

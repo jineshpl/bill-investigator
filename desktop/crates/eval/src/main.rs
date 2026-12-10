@@ -2,10 +2,11 @@
 //! corpus with known planted errors.
 //!
 //! ```sh
-//! cargo run -p bi-eval -- --engine ollama --model qwen2.5:7b-instruct --format pdf
+//! cargo run -p bi-eval -- --engine ollama --model qwen2.5:3b-instruct --format pdf
 //! ```
 
 mod corpus;
+mod oracle;
 mod score;
 
 use std::path::PathBuf;
@@ -22,17 +23,37 @@ use bi_core::sample_reader::SampleReader;
 use bi_llm::{CacheMode, CachingBackend, OllamaBackend, OllamaConfig, OpenAiBackend, OpenAiConfig};
 use clap::{Parser, ValueEnum};
 
-use crate::corpus::{Case, generate};
+use crate::corpus::{Case, Layouts, generate};
 use crate::score::{CaseResult, Report};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum Engine {
-    /// The built-in pattern reader (an oracle for the corpus layout; no model).
+    /// Answers from the corpus's ground truth (checks labels and pipeline; no model).
+    Oracle,
+    /// The app's built-in sample reader (classic layout only; no model).
     Sample,
     /// A model served by Ollama.
     Ollama,
     /// A local server with an OpenAI-style API.
     Openai,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum LayoutArg {
+    Classic,
+    Modern,
+    /// Alternate layouts every round of scenarios.
+    Mixed,
+}
+
+impl LayoutArg {
+    fn layouts(self) -> Layouts {
+        match self {
+            LayoutArg::Classic => Layouts::Classic,
+            LayoutArg::Modern => Layouts::Modern,
+            LayoutArg::Mixed => Layouts::Mixed,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -46,8 +67,10 @@ enum Format {
 #[derive(Debug, Parser)]
 #[command(about = "Score a local model on synthetic bills with known errors")]
 struct Args {
-    #[arg(long, value_enum, default_value = "sample")]
+    #[arg(long, value_enum, default_value = "oracle")]
     engine: Engine,
+    #[arg(long, value_enum, default_value = "mixed")]
+    layout: LayoutArg,
     /// Server address (default: the engine's usual local address).
     #[arg(long)]
     url: Option<String>,
@@ -76,8 +99,9 @@ struct Args {
     min_recall: f64,
 }
 
-fn backend(args: &Args) -> Arc<dyn ModelBackend> {
+fn backend(args: &Args, cases: &[Case]) -> Arc<dyn ModelBackend> {
     let inner: Arc<dyn ModelBackend> = match args.engine {
+        Engine::Oracle => return Arc::new(oracle::Oracle::new(cases)),
         Engine::Sample => return Arc::new(SampleReader),
         Engine::Ollama => {
             let mut c = OllamaConfig::default();
@@ -117,10 +141,14 @@ fn backend(args: &Args) -> Arc<dyn ModelBackend> {
     inner
 }
 
-fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResult {
-    let start = Instant::now();
+/// Run one case through the pipeline, as text or as PDFs read back from disk.
+fn investigate(
+    case: &Case,
+    backend: &dyn ModelBackend,
+    format: Format,
+) -> Result<bi_core::pipeline::Investigation, String> {
     let cancel = AtomicBool::new(false);
-    let result = match format {
+    match format {
         Format::Text => {
             let docs: Result<Vec<_>, _> = case
                 .files
@@ -130,11 +158,10 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
                     document_from_pages(&format!("doc{}", i + 1), name.clone(), text_pages(text))
                 })
                 .collect();
-            docs.map_err(|e| e.to_string()).and_then(|d| {
-                investigate_documents(d, backend, &mut |_| {}, &cancel).map_err(|e| e.to_string())
-            })
+            let docs = docs.map_err(|e| e.to_string())?;
+            investigate_documents(docs, backend, &mut |_| {}, &cancel).map_err(|e| e.to_string())
         }
-        Format::Pdf => (|| {
+        Format::Pdf => {
             let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
             let mut paths = vec![];
             for (name, text) in &case.files {
@@ -144,8 +171,13 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
                 paths.push(p);
             }
             investigate_files(&paths, backend, &mut |_| {}, &cancel).map_err(|e| e.to_string())
-        })(),
-    };
+        }
+    }
+}
+
+fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResult {
+    let start = Instant::now();
+    let result = investigate(case, backend, format);
     let seconds = start.elapsed().as_secs_f64();
     let expected = case.expected.iter().map(|s| s.to_string()).collect();
     match result {
@@ -155,6 +187,7 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
             CaseResult {
                 id: case.id.clone(),
                 scenario: case.scenario.name().into(),
+                layout: format!("{:?}", case.layout).to_lowercase(),
                 expected,
                 found: found.into_iter().collect(),
                 records: inv.case.records.len(),
@@ -167,6 +200,7 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
         Err(e) => CaseResult {
             id: case.id.clone(),
             scenario: case.scenario.name().into(),
+            layout: format!("{:?}", case.layout).to_lowercase(),
             expected,
             found: vec![],
             records: 0,
@@ -179,16 +213,8 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
 }
 
 /// Show what the model extracted for one case and whether each item verified.
-fn dump(case: &Case, backend: &dyn ModelBackend) {
-    let docs: Vec<_> = case
-        .files
-        .iter()
-        .enumerate()
-        .filter_map(|(i, (name, text))| {
-            document_from_pages(&format!("doc{}", i + 1), name.clone(), text_pages(text)).ok()
-        })
-        .collect();
-    match investigate_documents(docs, backend, &mut |_| {}, &AtomicBool::new(false)) {
+fn dump(case: &Case, backend: &dyn ModelBackend, format: Format) {
+    match investigate(case, backend, format) {
         Err(e) => println!("error: {e}"),
         Ok(inv) => {
             for d in &inv.case.documents {
@@ -217,14 +243,18 @@ fn dump(case: &Case, backend: &dyn ModelBackend) {
 
 fn main() -> ExitCode {
     let args = Args::parse();
-    let backend = backend(&args);
-    let cases = generate(args.cases, args.seed);
+    if matches!(args.engine, Engine::Sample) && !matches!(args.layout, LayoutArg::Classic) {
+        eprintln!("the sample reader reads only the classic layout: add --layout classic");
+        return ExitCode::FAILURE;
+    }
+    let cases = generate(args.cases, args.seed, args.layout.layouts());
+    let backend = backend(&args, &cases);
     if let Some(id) = &args.dump {
         let Some(case) = cases.iter().find(|c| &c.id == id) else {
             eprintln!("no case {id}");
             return ExitCode::FAILURE;
         };
-        dump(case, backend.as_ref());
+        dump(case, backend.as_ref(), args.format);
         return ExitCode::SUCCESS;
     }
     let mut results = vec![];
@@ -272,20 +302,36 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    /// The oracle reader must get every planted error, and nothing else,
-    /// in both formats: this checks the corpus labels and the whole pipeline.
+    /// A perfect reader must get every planted error, and nothing else, in
+    /// every layout and both formats: this checks the corpus labels and the
+    /// whole pipeline, including PDF extraction.
     #[test]
-    fn oracle_scores_perfectly_on_the_corpus() {
+    fn perfect_reader_scores_perfectly_on_every_layout() {
         for format in [Format::Text, Format::Pdf] {
-            let results: Vec<CaseResult> = generate(21, 2026)
-                .iter()
-                .map(|c| run_case(c, &SampleReader, format))
-                .collect();
+            let cases = generate(28, 2026, Layouts::Mixed);
+            let oracle = oracle::Oracle::new(&cases);
+            let results: Vec<CaseResult> =
+                cases.iter().map(|c| run_case(c, &oracle, format)).collect();
             let report = Report::new("oracle".into(), results);
             assert_eq!(report.errors(), 0, "{}", report.markdown());
             assert_eq!(report.precision(), 1.0, "{}", report.markdown());
             assert_eq!(report.recall(), 1.0, "{}", report.markdown());
             assert_eq!(report.verified_rate(), 1.0, "{}", report.markdown());
         }
+    }
+
+    #[test]
+    fn sample_reader_scores_perfectly_on_the_classic_layout() {
+        let results: Vec<CaseResult> = generate(21, 2026, Layouts::Classic)
+            .iter()
+            .map(|c| run_case(c, &SampleReader, Format::Text))
+            .collect();
+        let report = Report::new("sample".into(), results);
+        assert_eq!(
+            (report.precision(), report.recall()),
+            (1.0, 1.0),
+            "{}",
+            report.markdown()
+        );
     }
 }

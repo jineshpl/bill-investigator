@@ -3,6 +3,8 @@
 
 use std::collections::BTreeSet;
 
+use serde_json::{Value, json};
+
 /// Small xorshift PRNG: the same seed always gives the same corpus.
 pub struct Rng(u64);
 
@@ -98,8 +100,12 @@ impl Scenario {
 pub struct Case {
     pub id: String,
     pub scenario: Scenario,
+    pub layout: Layout,
     /// (file name, text)
     pub files: Vec<(String, String)>,
+    /// For each file: its kind ("bill" or "eob"), a marker unique to it, and
+    /// what a perfect reader would extract.
+    pub truth: Vec<(&'static str, String, Value)>,
     pub expected: BTreeSet<&'static str>,
 }
 
@@ -147,6 +153,54 @@ fn pick_lines(rng: &mut Rng, n: usize) -> Vec<Line> {
     lines
 }
 
+/// How documents are printed. Real bills vary; the eval should too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// Date first, `$` amounts, a date on every EOB row.
+    Classic,
+    /// Code first, month-name dates, plain amounts, and an EOB that prints
+    /// the service date once per claim.
+    Modern,
+}
+
+/// Which layouts a corpus uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layouts {
+    Classic,
+    Modern,
+    /// Alternate every round of scenarios.
+    Mixed,
+}
+
+impl Layouts {
+    fn for_case(self, i: usize) -> Layout {
+        match self {
+            Layouts::Classic => Layout::Classic,
+            Layouts::Modern => Layout::Modern,
+            Layouts::Mixed if (i / SCENARIOS.len()) % 2 == 1 => Layout::Modern,
+            Layouts::Mixed => Layout::Classic,
+        }
+    }
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// `10/13/2026` → `Oct 13, 2026`.
+fn month_date(numeric: &str) -> String {
+    let parts: Vec<&str> = numeric.split('/').collect();
+    let m: usize = parts[0].parse().expect("generated date");
+    let d: u32 = parts[1].parse().expect("generated date");
+    format!("{} {d}, {}", MONTHS[m - 1], parts[2])
+}
+
+/// One rendered document and what a perfect reader would extract from it.
+pub struct Rendered {
+    pub text: String,
+    pub truth: Value,
+}
+
 struct Bill<'a> {
     clinic: &'a str,
     account: &'a str,
@@ -157,71 +211,189 @@ struct Bill<'a> {
     payments: i64,
 }
 
-fn render_bill(b: &Bill) -> String {
-    let mut s = format!(
-        "{} (fictional)\nPATIENT STATEMENT\nPatient: Alex Sample          Account: {}\nStatement date: 12/01/2026\n\n",
-        b.clinic, b.account
-    );
-    s.push_str(&format!(
-        "{:<12}{:<10}{:<34}{:<7}{:>10}\n",
-        "Date", "Code", "Description", "Units", "Charge"
-    ));
-    for l in b.lines {
-        s.push_str(&format!(
-            "{:<12}{:<10}{:<34}{:<7}{:>10}\n",
-            b.date,
-            l.code,
-            l.desc,
-            l.units,
-            money(l.charge)
-        ));
-    }
+fn render_bill(b: &Bill, layout: Layout) -> Rendered {
     let balance = b.total - b.adjustments - b.payments;
-    s.push_str(&format!(
-        "\nTotal charges {}  Adjustments ({})  Payments {}  Balance due {}\n",
-        money(b.total),
-        plain(b.adjustments),
-        money(b.payments),
-        money(balance)
-    ));
-    s
+    let mut rows = vec![];
+    let mut truth_lines = vec![];
+    let (head, totals, amounts) = match layout {
+        Layout::Classic => {
+            for l in b.lines {
+                let row = format!(
+                    "{:<12}{:<10}{:<34}{:<7}{:>10}",
+                    b.date,
+                    l.code,
+                    l.desc,
+                    l.units,
+                    money(l.charge)
+                );
+                truth_lines.push(json!({"source_text": row.trim(), "date": b.date, "code": l.code, "modifiers": [],
+                    "description": l.desc, "units": l.units, "charge": money(l.charge)}));
+                rows.push(row);
+            }
+            (
+                format!(
+                    "{} (fictional)\nPATIENT STATEMENT\nPatient: Alex Sample          Account: {}\nStatement date: 12/01/2026\n\n{:<12}{:<10}{:<34}{:<7}{:>10}\n",
+                    b.clinic, b.account, "Date", "Code", "Description", "Units", "Charge"
+                ),
+                format!(
+                    "Total charges {}  Adjustments ({})  Payments {}  Balance due {}",
+                    money(b.total),
+                    plain(b.adjustments),
+                    money(b.payments),
+                    money(balance)
+                ),
+                (
+                    money(b.total),
+                    format!("({})", plain(b.adjustments)),
+                    money(b.payments),
+                    money(balance),
+                ),
+            )
+        }
+        Layout::Modern => {
+            let date = month_date(b.date);
+            for l in b.lines {
+                let row = format!(
+                    "{:<9}{:<16}{:<30}{:<5}{:>10}",
+                    l.code,
+                    date,
+                    l.desc,
+                    l.units,
+                    plain(l.charge)
+                );
+                truth_lines.push(
+                    json!({"source_text": row.trim(), "date": date, "code": l.code, "modifiers": [],
+                    "description": l.desc, "units": l.units, "charge": plain(l.charge)}),
+                );
+                rows.push(row);
+            }
+            (
+                format!(
+                    "{} (fictional) - HEALTH SERVICES STATEMENT\nAccount number SAMPLE-{}     Statement date Dec 1, 2026\n\n{:<9}{:<16}{:<30}{:<5}{:>10}\n",
+                    b.clinic,
+                    b.account.trim_start_matches("SAMPLE-"),
+                    "Service",
+                    "Date of service",
+                    "Description",
+                    "Qty",
+                    "Amount"
+                ),
+                format!(
+                    "Total charges: {}   Adjustments: -{}   Payments: -{}   Amount due: {}",
+                    plain(b.total),
+                    plain(b.adjustments),
+                    plain(b.payments),
+                    plain(balance)
+                ),
+                (
+                    plain(b.total),
+                    format!("-{}", plain(b.adjustments)),
+                    format!("-{}", plain(b.payments)),
+                    plain(balance),
+                ),
+            )
+        }
+    };
+    let text = format!("{head}{}\n\n{totals}\n", rows.join("\n"));
+    let truth = json!({
+        "lines": truth_lines,
+        "is_itemized": true,
+        "totals": {"source_text": totals, "account_or_claim": b.account, "total_charges": amounts.0,
+                   "adjustments": amounts.1, "payments": amounts.2, "balance_due": amounts.3},
+    });
+    Rendered { text, truth }
 }
 
 struct EobLine {
     code: &'static str,
+    desc: &'static str,
     billed: i64,
     allowed: i64,
     paid: i64,
     owed: i64,
 }
 
-fn render_eob(date: &str, claim: &str, lines: &[EobLine]) -> String {
-    let mut s = format!(
-        "SUMMIT HEALTH PLAN (fictional)\nEXPLANATION OF BENEFITS - THIS IS NOT A BILL\nMember: Alex Sample          Claim: {claim}\n\n"
-    );
-    s.push_str(&format!(
-        "{:<12}{:<8}{:>10}{:>10}{:>11}{:>10}\n",
-        "Date", "Code", "Billed", "Allowed", "Plan paid", "You owe"
-    ));
-    for l in lines {
-        s.push_str(&format!(
-            "{:<12}{:<8}{:>10}{:>10}{:>11}{:>10}\n",
-            date,
-            l.code,
-            money(l.billed),
-            money(l.allowed),
-            money(l.paid),
-            money(l.owed)
-        ));
-    }
+fn render_eob(date: &str, claim: &str, lines: &[EobLine], layout: Layout) -> Rendered {
     let sum = |f: fn(&EobLine) -> i64| lines.iter().map(f).sum::<i64>();
-    s.push_str(&format!(
-        "\nClaim totals: Billed {}  Plan paid {}  Your responsibility {}\n",
-        money(sum(|l| l.billed)),
-        money(sum(|l| l.paid)),
-        money(sum(|l| l.owed))
-    ));
-    s
+    let (billed, paid, owed) = (sum(|l| l.billed), sum(|l| l.paid), sum(|l| l.owed));
+    let mut rows = vec![];
+    let mut truth_lines = vec![];
+    let (head, totals, amounts) = match layout {
+        Layout::Classic => {
+            for l in lines {
+                let row = format!(
+                    "{:<12}{:<8}{:>10}{:>10}{:>11}{:>10}",
+                    date,
+                    l.code,
+                    money(l.billed),
+                    money(l.allowed),
+                    money(l.paid),
+                    money(l.owed)
+                );
+                truth_lines.push(json!({"source_text": row.trim(), "date": date, "code": l.code, "modifiers": [],
+                    "charge": money(l.billed), "allowed": money(l.allowed), "plan_paid": money(l.paid),
+                    "patient_responsibility": money(l.owed)}));
+                rows.push(row);
+            }
+            (
+                format!(
+                    "SUMMIT HEALTH PLAN (fictional)\nEXPLANATION OF BENEFITS - THIS IS NOT A BILL\nMember: Alex Sample          Claim: {claim}\n\n{:<12}{:<8}{:>10}{:>10}{:>11}{:>10}\n",
+                    "Date", "Code", "Billed", "Allowed", "Plan paid", "You owe"
+                ),
+                format!(
+                    "Claim totals: Billed {}  Plan paid {}  Your responsibility {}",
+                    money(billed),
+                    money(paid),
+                    money(owed)
+                ),
+                (money(billed), money(paid), money(owed)),
+            )
+        }
+        Layout::Modern => {
+            for l in lines {
+                let row = format!(
+                    "{:<8}{:<28}{:>10}{:>10}{:>10}{:>10}",
+                    l.code,
+                    l.desc,
+                    plain(l.billed),
+                    plain(l.allowed),
+                    plain(l.paid),
+                    plain(l.owed)
+                );
+                // The service date is printed once for the claim, not on the row.
+                truth_lines.push(json!({"source_text": row.trim(), "date": null, "code": l.code, "modifiers": [],
+                    "charge": plain(l.billed), "allowed": plain(l.allowed), "plan_paid": plain(l.paid),
+                    "patient_responsibility": plain(l.owed)}));
+                rows.push(row);
+            }
+            (
+                format!(
+                    "NORTHWIND HEALTH (fictional) - EXPLANATION OF BENEFITS\nThis is not a bill.\nClaim {claim}     Member Alex Sample     Service date: {}\n\n{:<8}{:<28}{:>10}{:>10}{:>10}{:>10}\n",
+                    month_date(date),
+                    "Code",
+                    "Service",
+                    "Billed",
+                    "Allowed",
+                    "Paid",
+                    "You owe"
+                ),
+                format!(
+                    "Claim total billed {}   Plan paid {}   You may owe {}",
+                    plain(billed),
+                    plain(paid),
+                    plain(owed)
+                ),
+                (plain(billed), plain(paid), plain(owed)),
+            )
+        }
+    };
+    let text = format!("{head}{}\n\n{totals}\n", rows.join("\n"));
+    let truth = json!({
+        "lines": truth_lines,
+        "totals": {"source_text": totals, "account_or_claim": claim, "total_charges": amounts.0,
+                   "plan_paid": amounts.1, "patient_responsibility": amounts.2},
+    });
+    Rendered { text, truth }
 }
 
 fn adjudicate(lines: &[Line]) -> Vec<EobLine> {
@@ -232,6 +404,7 @@ fn adjudicate(lines: &[Line]) -> Vec<EobLine> {
             let owed = allowed / 5;
             EobLine {
                 code: l.code,
+                desc: l.desc,
                 billed: l.charge,
                 allowed,
                 paid: allowed - owed,
@@ -242,11 +415,13 @@ fn adjudicate(lines: &[Line]) -> Vec<EobLine> {
 }
 
 /// Generate `n` cases, cycling through every scenario.
-pub fn generate(n: usize, seed: u64) -> Vec<Case> {
+pub fn generate(n: usize, seed: u64, layouts: Layouts) -> Vec<Case> {
     let mut rng = Rng::new(seed);
     (0..n)
         .map(|i| {
             let scenario = SCENARIOS[i % SCENARIOS.len()];
+            let layout = layouts.for_case(i);
+            let mut truth = vec![];
             let clinic = *rng.pick(CLINICS);
             let account = format!("SAMPLE-E{:03}", i + 1);
             let date = format!("{:02}/{:02}/2026", 1 + rng.below(11), 1 + rng.below(28));
@@ -285,26 +460,21 @@ pub fn generate(n: usize, seed: u64) -> Vec<Case> {
                     };
                     let adjustments = (sum / 10 / 100) * 100;
                     let payments = 5_000.min(sum - adjustments);
-                    files.push((
-                        bill_name,
-                        render_bill(&Bill {
+                    let wrong = scenario == Scenario::WrongTotal;
+                    let r = render_bill(
+                        &Bill {
                             clinic,
                             account: &account,
                             date: &date,
                             lines: &lines,
                             total,
-                            adjustments: if scenario == Scenario::WrongTotal {
-                                0
-                            } else {
-                                adjustments
-                            },
-                            payments: if scenario == Scenario::WrongTotal {
-                                0
-                            } else {
-                                payments
-                            },
-                        }),
-                    ));
+                            adjustments: if wrong { 0 } else { adjustments },
+                            payments: if wrong { 0 } else { payments },
+                        },
+                        layout,
+                    );
+                    files.push((bill_name, r.text));
+                    truth.push(("bill", account.clone(), r.truth));
                 }
                 Scenario::EobClean | Scenario::EobBalanceTooHigh | Scenario::EobMissingLine => {
                     let covered = if scenario == Scenario::EobMissingLine {
@@ -320,9 +490,8 @@ pub fn generate(n: usize, seed: u64) -> Vec<Case> {
                         // The provider hasn't applied part of the plan's payment.
                         payments -= ((adjustments.min(payments) / 2) / 100).max(1) * 100;
                     }
-                    files.push((
-                        bill_name,
-                        render_bill(&Bill {
+                    let r = render_bill(
+                        &Bill {
                             clinic,
                             account: &account,
                             date: &date,
@@ -330,18 +499,23 @@ pub fn generate(n: usize, seed: u64) -> Vec<Case> {
                             total,
                             adjustments,
                             payments,
-                        }),
-                    ));
-                    files.push((
-                        format!("case-{:03}-eob.txt", i + 1),
-                        render_eob(&date, &format!("CLM-SAMPLE-E{:03}", i + 1), &eob),
-                    ));
+                        },
+                        layout,
+                    );
+                    files.push((bill_name, r.text));
+                    truth.push(("bill", account.clone(), r.truth));
+                    let claim = format!("CLM-SAMPLE-E{:03}", i + 1);
+                    let r = render_eob(&date, &claim, &eob, layout);
+                    files.push((format!("case-{:03}-eob.txt", i + 1), r.text));
+                    truth.push(("eob", claim, r.truth));
                 }
             }
             Case {
                 id: format!("case-{:03}", i + 1),
                 scenario,
+                layout,
                 files,
+                truth,
                 expected: scenario.expected(),
             }
         })
@@ -361,14 +535,21 @@ mod tests {
 
     #[test]
     fn generation_is_deterministic_and_covers_every_scenario() {
-        let a = generate(14, 7);
-        let b = generate(14, 7);
+        let a = generate(14, 7, Layouts::Mixed);
+        let b = generate(14, 7, Layouts::Mixed);
         assert_eq!(
             a.iter().map(|c| &c.files).collect::<Vec<_>>(),
             b.iter().map(|c| &c.files).collect::<Vec<_>>()
         );
         let seen: BTreeSet<_> = a.iter().map(|c| c.scenario).collect();
         assert_eq!(seen.len(), SCENARIOS.len());
-        assert_ne!(generate(14, 8)[0].files, a[0].files, "seed matters");
+        assert_ne!(
+            generate(14, 8, Layouts::Mixed)[0].files,
+            a[0].files,
+            "seed matters"
+        );
+        assert_eq!(a[0].layout, Layout::Classic);
+        assert_eq!(a[7].layout, Layout::Modern);
+        assert!(a[7].files[0].1.contains("Account number SAMPLE-"));
     }
 }

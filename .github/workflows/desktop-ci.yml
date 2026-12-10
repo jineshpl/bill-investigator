@@ -3,9 +3,9 @@ name: Desktop CI
 on:
   push:
     branches: [main]
-    paths: ["desktop/**", ".github/workflows/desktop-*.yml"]
+    paths: ["desktop/**", ".github/workflows/desktop-ci.yml"]
   pull_request:
-    paths: ["desktop/**", ".github/workflows/desktop-*.yml"]
+    paths: ["desktop/**", ".github/workflows/desktop-ci.yml"]
 
 permissions:
   contents: read
@@ -34,15 +34,18 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace
-      - name: Eval harness against the oracle reader (text and PDF)
+      - name: Eval harness against perfect readers (all layouts, text and PDF)
         run: |
-          cargo run -q -p bi-eval -- --format text --min-precision 1 --min-recall 1
-          cargo run -q -p bi-eval -- --format pdf --min-precision 1 --min-recall 1
+          cargo run -q -p bi-eval -- --engine oracle --format text --min-precision 1 --min-recall 1
+          cargo run -q -p bi-eval -- --engine oracle --format pdf --min-precision 1 --min-recall 1
+          cargo run -q -p bi-eval -- --engine sample --layout classic --min-precision 1 --min-recall 1
 
   build:
     strategy:
       matrix:
-        os: [macos-latest, windows-latest]
+        # macOS runners are often short on capacity and queued jobs get
+        # cancelled; macOS has its own weekly workflow (desktop-macos.yml).
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
