@@ -14,6 +14,30 @@ the last row is a held-out run on cases the changes were never tuned against.
 | 4 | **21 / 21** | **100%** | **100%** | **100%** | — |
 | Held-out (seed 777, PDF) | **14 / 14** | **100%** | **100%** | **100%** | — |
 
+## Round two: a second layout
+
+All of the above used one date-first layout. Real bills vary, so the corpus
+gained a "modern" layout: code-first rows, month-name dates, plain amounts,
+minus-sign credits, and an EOB that prints the service date once per claim.
+A ground-truth oracle (`--engine oracle`) checks its labels in every layout.
+
+| Run (modern layout unless noted) | Exactly right | Precision | Recall | Change that followed |
+|---|---|---|---|---|
+| 1 | 8 / 14 | 86% | 50% | Dropped duplicate row caused a false "totals" finding because the row count only knew date-first rows → count code-first rows. Amounts came back with labels ("Claim total billed 78.00") → keep just the amount. |
+| 2 | 13 / 14 | 100% | 92% | Quotes added a `$` the page lacked, so only one fuzzy match was used and duplicates counted once → return every matching row. |
+| 3 | 14 / 14 | 100% | 100% | — |
+| Held-out (seed 909, PDF) | 12 / 14 | 100% | 83% | The model added an `RT` modifier copied from the prompt's example → no example; drop an unprinted modifier when the row prints none. |
+| Held-out again | 13 / 14 | 100% | 92% | The model copied another row's charge → a bill row printing one amount supplies the charge. |
+| **Final held-out (seed 4242, both layouts, PDF, 28 cases)** | **27 / 28** | **100%** | **96%** | The model left a totals block's amounts empty → read labelled amounts from the printed block. |
+
+The final held-out number is the honest one: it was measured before the last
+fix. After that fix, a validation run on another fresh seed (5151, both
+layouts, PDF, 14 cases) scored **14 / 14, 100% precision, 100% recall,
+100% of items verified**.
+
+Across both rounds, precision stayed at or near 100%: every model mistake
+became a missed finding, never an invented one.
+
 About 24 s per case for text and 76 s for PDFs on this CPU; a laptop GPU
 (Apple silicon via Metal) is several times faster.
 

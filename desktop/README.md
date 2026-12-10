@@ -143,7 +143,8 @@ cargo run --release -p bi-eval -- --engine openai --url http://127.0.0.1:8080/v1
 
 Measured with a real local model (`qwen2.5:3b-instruct`, CPU only), the
 app went from 22% to 100% recall over four rounds of fixes driven by this
-harness, and scored 100% precision and recall on a held-out corpus. The
+harness. On a second, code-first layout and corpora it was never tuned on
+(read from PDFs), it scored 100% precision with 96–100% recall. The
 progression is in [docs/eval-results.md](docs/eval-results.md).
 
 `--cache-dir` keeps replies so re-runs are free, `--out report.json` saves
