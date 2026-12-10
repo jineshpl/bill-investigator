@@ -141,10 +141,14 @@ fn backend(args: &Args, cases: &[Case]) -> Arc<dyn ModelBackend> {
     inner
 }
 
-fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResult {
-    let start = Instant::now();
+/// Run one case through the pipeline, as text or as PDFs read back from disk.
+fn investigate(
+    case: &Case,
+    backend: &dyn ModelBackend,
+    format: Format,
+) -> Result<bi_core::pipeline::Investigation, String> {
     let cancel = AtomicBool::new(false);
-    let result = match format {
+    match format {
         Format::Text => {
             let docs: Result<Vec<_>, _> = case
                 .files
@@ -154,11 +158,10 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
                     document_from_pages(&format!("doc{}", i + 1), name.clone(), text_pages(text))
                 })
                 .collect();
-            docs.map_err(|e| e.to_string()).and_then(|d| {
-                investigate_documents(d, backend, &mut |_| {}, &cancel).map_err(|e| e.to_string())
-            })
+            let docs = docs.map_err(|e| e.to_string())?;
+            investigate_documents(docs, backend, &mut |_| {}, &cancel).map_err(|e| e.to_string())
         }
-        Format::Pdf => (|| {
+        Format::Pdf => {
             let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
             let mut paths = vec![];
             for (name, text) in &case.files {
@@ -168,8 +171,13 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
                 paths.push(p);
             }
             investigate_files(&paths, backend, &mut |_| {}, &cancel).map_err(|e| e.to_string())
-        })(),
-    };
+        }
+    }
+}
+
+fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResult {
+    let start = Instant::now();
+    let result = investigate(case, backend, format);
     let seconds = start.elapsed().as_secs_f64();
     let expected = case.expected.iter().map(|s| s.to_string()).collect();
     match result {
@@ -205,16 +213,8 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
 }
 
 /// Show what the model extracted for one case and whether each item verified.
-fn dump(case: &Case, backend: &dyn ModelBackend) {
-    let docs: Vec<_> = case
-        .files
-        .iter()
-        .enumerate()
-        .filter_map(|(i, (name, text))| {
-            document_from_pages(&format!("doc{}", i + 1), name.clone(), text_pages(text)).ok()
-        })
-        .collect();
-    match investigate_documents(docs, backend, &mut |_| {}, &AtomicBool::new(false)) {
+fn dump(case: &Case, backend: &dyn ModelBackend, format: Format) {
+    match investigate(case, backend, format) {
         Err(e) => println!("error: {e}"),
         Ok(inv) => {
             for d in &inv.case.documents {
@@ -254,7 +254,7 @@ fn main() -> ExitCode {
             eprintln!("no case {id}");
             return ExitCode::FAILURE;
         };
-        dump(case, backend.as_ref());
+        dump(case, backend.as_ref(), args.format);
         return ExitCode::SUCCESS;
     }
     let mut results = vec![];

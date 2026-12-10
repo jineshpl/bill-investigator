@@ -244,7 +244,57 @@ pub fn verify_case(case: &mut Case) {
             None => Verification::Unverified(format!("document {doc_id} is not loaded")),
         };
         case.records[i].verification = v;
+        drop_invented_modifiers(case, i);
         fill_date_from_row(case, i);
+    }
+}
+
+/// Models sometimes add a modifier the page doesn't print. If that is the
+/// only thing wrong, and the printed row shows no modifier at all, the
+/// invented modifier is removed (a claim the page doesn't support) and the
+/// record is verified again. A row that prints a different modifier stays
+/// unverified.
+fn drop_invented_modifiers(case: &mut Case, i: usize) {
+    let r = &case.records[i];
+    let Verification::Unverified(why) = &r.verification else {
+        return;
+    };
+    if !why.starts_with("modifier ") || r.line().is_none_or(|l| l.modifiers.is_empty()) {
+        return;
+    }
+    let Some(doc) = case.document(r.doc_id()) else {
+        return;
+    };
+    let Some(page) = doc.page(r.source.page) else {
+        return;
+    };
+    let code = r
+        .line()
+        .and_then(|l| l.code.clone())
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let row_has_modifier =
+        line_windows(&page.text, &r.source.source_text)
+            .iter()
+            .any(|(_, text)| {
+                text.to_ascii_uppercase()
+                    .match_indices(&format!("{code}-"))
+                    .any(|(at, m)| {
+                        let rest = &text[at + m.len()..];
+                        rest.len() >= 2 && rest[..2].chars().all(|c| c.is_ascii_alphanumeric())
+                    })
+            });
+    if row_has_modifier {
+        return;
+    }
+    let mut fixed = case.records[i].clone();
+    if let RecordData::Line(l) = &mut fixed.data {
+        l.modifiers.clear();
+    }
+    let v = verify_record(&fixed, doc);
+    if v == Verification::Verified {
+        fixed.verification = v;
+        case.records[i] = fixed;
     }
 }
 
@@ -577,6 +627,41 @@ mod tests {
             line_windows(page, "99214 Feb 24, 2026 Office visit 1 $240.00").len(),
             2
         );
+    }
+
+    #[test]
+    fn invented_modifier_is_dropped_but_a_different_printed_one_is_not() {
+        let mut invented = cbc("$48.00");
+        invented.modifiers = vec!["RT".into()];
+        let mut case = Case {
+            documents: vec![doc()],
+            records: vec![line(CBC_ROW, invented)],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(case.records[0].is_verified());
+        assert!(case.records[0].line().unwrap().modifiers.is_empty());
+
+        let xray_row = "10/13/2026  73560-RT Knee x-ray         1      $210.00";
+        let lt = LineData {
+            date: Some("10/13/2026".into()),
+            code: Some("73560".into()),
+            modifiers: vec!["LT".into()],
+            units: Some(1),
+            charge: Some("$210.00".into()),
+            ..Default::default()
+        };
+        let mut case = Case {
+            documents: vec![doc()],
+            records: vec![line(xray_row, lt)],
+            findings: vec![],
+        };
+        verify_case(&mut case);
+        assert!(
+            matches!(case.records[0].verification, Verification::Unverified(_)),
+            "RT printed, LT claimed"
+        );
+        assert_eq!(case.records[0].line().unwrap().modifiers, vec!["LT"]);
     }
 
     #[test]

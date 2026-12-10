@@ -57,7 +57,7 @@ const RULES: &str = "Rules:\n\
 - One entry in \"lines\" per printed service row. Skip subtotal, total and payment rows.\n\
 - \"source_text\": copy the whole printed row exactly as it appears, character for character.\n\
 - Amounts: copy as printed, including $ and parentheses, e.g. \"$1,234.00\" or \"(45.00)\". A printed $0.00 is a value, not empty.\n\
-- \"date\": the service date as printed. \"code\": the CPT/HCPCS code without modifiers. \"modifiers\": e.g. [\"RT\"] for 73560-RT, else [].\n\
+- \"date\": the service date as printed. \"code\": the CPT/HCPCS code without modifiers. \"modifiers\": only two-character suffixes printed joined to the code with a hyphen; most rows have none, so use [].\n\
 - \"units\": the printed unit count, or null if no units column.\n\
 - Use null for anything not printed on this page.\n\
 - \"totals\": if this page prints a totals block (e.g. Total charges, Adjustments, Payments, Balance due, or Claim totals), copy that whole block into \"source_text\" and fill in its amounts. If the page has no totals block, set \"source_text\" to \"\" and the amounts to null.";
