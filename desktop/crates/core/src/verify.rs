@@ -111,15 +111,18 @@ pub fn find_windows(page_norm: &str, snippet: &str) -> Vec<Range<usize>> {
     if !exact.is_empty() {
         return exact;
     }
-    best_fuzzy(&hay, &snip)
-        .map(|r| vec![widen(page_norm, r)])
-        .unwrap_or_default()
+    fuzzy_matches(&hay, &snip)
+        .into_iter()
+        .map(|r| widen(page_norm, r))
+        .collect()
 }
 
-fn best_fuzzy(hay: &str, snip: &str) -> Option<Range<usize>> {
+/// Every separate place `snip` matches `hay` at or above [`MATCH_THRESHOLD`],
+/// best first. Two identical printed rows are two matches.
+fn fuzzy_matches(hay: &str, snip: &str) -> Vec<Range<usize>> {
     let snip_chars = snip.chars().count();
     let starts = std::iter::once(0).chain(hay.match_indices(' ').map(|(i, _)| i + 1));
-    let mut best: Option<(f64, Range<usize>)> = None;
+    let mut found: Vec<(f64, Range<usize>)> = vec![];
     for start in starts {
         if start >= hay.len() {
             break;
@@ -132,12 +135,20 @@ fn best_fuzzy(hay: &str, snip: &str) -> Option<Range<usize>> {
                 .nth(len)
                 .map_or(hay.len(), |(i, _)| start + i);
             let score = strsim::normalized_levenshtein(&hay[start..end], snip);
-            if score >= MATCH_THRESHOLD && best.as_ref().is_none_or(|(b, _)| score > *b) {
-                best = Some((score, start..end));
+            if score >= MATCH_THRESHOLD {
+                found.push((score, start..end));
             }
         }
     }
-    best.map(|(_, r)| r)
+    // Best first, then keep only matches that don't overlap a better one.
+    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.start.cmp(&b.1.start)));
+    let mut kept: Vec<Range<usize>> = vec![];
+    for (_, r) in found {
+        if kept.iter().all(|k| r.end <= k.start || r.start >= k.end) {
+            kept.push(r);
+        }
+    }
+    kept
 }
 
 /// Why `record` does not hold up in `window` (a stretch of page text), or `None` if it does.
@@ -548,6 +559,24 @@ mod tests {
         };
         verify_case(&mut case);
         assert_eq!(case.records[0].line().unwrap().date, None);
+    }
+
+    #[test]
+    fn fuzzy_matching_finds_every_identical_row() {
+        let page = "Service Date Description Qty Amount\n\
+                    99214  Feb 24, 2026  Office visit  1  240.00\n\
+                    99214  Feb 24, 2026  Office visit  1  240.00\n\
+                    36415  Feb 24, 2026  Blood draw    1   15.00";
+        // The quote adds a "$" the page doesn't print, so only fuzzy matching applies.
+        let w = find_windows(
+            &normalize(page),
+            "99214  Feb 24, 2026  Office visit  1  $240.00",
+        );
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert_eq!(
+            line_windows(page, "99214 Feb 24, 2026 Office visit 1 $240.00").len(),
+            2
+        );
     }
 
     #[test]
