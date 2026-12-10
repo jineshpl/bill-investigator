@@ -7,11 +7,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::backend::{ModelBackend, ModelError, ModelRequest, Usage};
-use crate::dates::parse_date;
+use crate::dates::{dates_in, parse_date};
 use crate::model::{
     DocKind, Document, HeaderData, LineData, Record, RecordData, RecordKind, SourceRef,
 };
-use crate::money::money_tokens;
+use crate::money::{amount_field, money_tokens};
 
 const CLASSIFY_SYSTEM: &str = "You sort documents. Answer only with JSON that matches the schema.";
 
@@ -125,9 +125,13 @@ pub fn printed_rows(text: &str) -> usize {
         .filter(|l| {
             let t = l.trim_start();
             let lower = t.to_ascii_lowercase();
-            t.split_whitespace()
-                .next()
-                .is_some_and(|w| parse_date(w).is_some())
+            // A row starts with a date or a billing code, or prints a date
+            // somewhere, and prints an amount.
+            let first = t.split_whitespace().next().unwrap_or_default();
+            let code_first = first.len() == 5
+                && first.chars().all(|c| c.is_ascii_alphanumeric())
+                && first.chars().filter(|c| c.is_ascii_digit()).count() >= 4;
+            (parse_date(first).is_some() || code_first || !dates_in(t).is_empty())
                 && !money_tokens(t).is_empty()
                 && !["payment", "adjustment", "total", "balance forward"]
                     .iter()
@@ -312,11 +316,11 @@ pub fn parse_page(doc: &Document, page: u32, reply: &Value) -> Result<PageRecord
                     .collect(),
                 description: clean(l.description),
                 units,
-                charge: l.charge,
-                balance: l.balance,
-                allowed: l.allowed,
-                plan_paid: l.plan_paid,
-                patient_responsibility: l.patient_responsibility,
+                charge: l.charge.as_deref().map(amount_field),
+                balance: l.balance.as_deref().map(amount_field),
+                allowed: l.allowed.as_deref().map(amount_field),
+                plan_paid: l.plan_paid.as_deref().map(amount_field),
+                patient_responsibility: l.patient_responsibility.as_deref().map(amount_field),
             },
         ));
     }
@@ -334,13 +338,13 @@ pub fn parse_page(doc: &Document, page: u32, reply: &Value) -> Result<PageRecord
             src(h.source_text),
             HeaderData {
                 account_or_claim: account,
-                total_charges: h.total_charges,
-                adjustments: h.adjustments,
-                payments: h.payments,
-                balance_due: h.balance_due,
+                total_charges: h.total_charges.as_deref().map(amount_field),
+                adjustments: h.adjustments.as_deref().map(amount_field),
+                payments: h.payments.as_deref().map(amount_field),
+                balance_due: h.balance_due.as_deref().map(amount_field),
                 is_itemized,
-                plan_paid: h.plan_paid,
-                patient_responsibility: h.patient_responsibility,
+                plan_paid: h.plan_paid.as_deref().map(amount_field),
+                patient_responsibility: h.patient_responsibility.as_deref().map(amount_field),
             },
         ));
     }
@@ -563,6 +567,14 @@ mod tests {
                     10/13/2026  36415  Draw  1  $15.00\n10/20/2026  Payment - thank you  ($50.00)\n\
                     Total charges $63.00";
         assert_eq!(printed_rows(page), 2);
+        let modern = "Account number SAMPLE-1     Statement date Dec 1, 2026\n\
+                      Service  Date of service  Description  Qty  Amount\n\
+                      85025    Oct 13, 2026     CBC          1    48.00\n\
+                      85025    Oct 13, 2026     CBC          1    48.00\n\
+                      Total charges: 96.00   Amount due: 96.00";
+        assert_eq!(printed_rows(modern), 2);
+        let eob = "Claim C1   Service date: Oct 13, 2026\nJ1100   Dexamethasone   10.00   6.00   4.80   1.20";
+        assert_eq!(printed_rows(eob), 1, "code-first row without a date");
     }
 
     #[test]
