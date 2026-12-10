@@ -179,6 +179,7 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
             CaseResult {
                 id: case.id.clone(),
                 scenario: case.scenario.name().into(),
+                layout: format!("{:?}", case.layout).to_lowercase(),
                 expected,
                 found: found.into_iter().collect(),
                 records: inv.case.records.len(),
@@ -191,6 +192,7 @@ fn run_case(case: &Case, backend: &dyn ModelBackend, format: Format) -> CaseResu
         Err(e) => CaseResult {
             id: case.id.clone(),
             scenario: case.scenario.name().into(),
+            layout: format!("{:?}", case.layout).to_lowercase(),
             expected,
             found: vec![],
             records: 0,
