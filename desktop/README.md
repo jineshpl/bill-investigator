@@ -128,8 +128,10 @@ files ─▶ ingest ─▶ classify ─▶ extract (per page) ─▶ verify ─�
 
 ## Which local model is good enough?
 
-`bi-eval` scores any local model on a synthetic corpus of bills and EOBs
-with known planted errors (duplicates, wrong totals, unusual units, balances
+`bi-eval` scores any local model on a synthetic corpus of bills and EOBs,
+printed in more than one layout (date-first with `$` amounts; code-first
+with month-name dates, plain amounts and an EOB that prints the service
+date once per claim), with known planted errors (duplicates, wrong totals, unusual units, balances
 above the EOB, services missing from the EOB, and clean controls), and
 reports per-rule precision and recall, how many extracted items verified,
 and time per case:
@@ -146,8 +148,9 @@ progression is in [docs/eval-results.md](docs/eval-results.md).
 
 `--cache-dir` keeps replies so re-runs are free, `--out report.json` saves
 the details, and `--min-precision` / `--min-recall` turn it into a gate. CI
-runs it against the built-in sample reader, which must score 100%: that
-checks the corpus labels and the whole pipeline, including PDF extraction.
+runs it with `--engine oracle`, which answers from the corpus's ground
+truth and must score 100% in every layout and format: that checks the
+corpus labels and the whole pipeline, including PDF extraction.
 
 ## Development
 
