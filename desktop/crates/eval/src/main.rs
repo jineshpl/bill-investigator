@@ -2,7 +2,7 @@
 //! corpus with known planted errors.
 //!
 //! ```sh
-//! cargo run -p bi-eval -- --engine ollama --model qwen2.5:7b-instruct --format pdf
+//! cargo run -p bi-eval -- --engine ollama --model qwen2.5:3b-instruct --format pdf
 //! ```
 
 mod corpus;

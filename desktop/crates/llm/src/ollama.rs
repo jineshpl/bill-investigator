@@ -13,7 +13,8 @@ use serde_json::json;
 pub const DEFAULT_URL: &str = "http://127.0.0.1:11434";
 /// Longest reply a model may write. A page of line items needs far less.
 pub const MAX_OUTPUT_TOKENS: u32 = 4096;
-pub const DEFAULT_MODEL: &str = "qwen2.5:7b-instruct";
+/// Measured with bi-eval: see docs/eval-results.md.
+pub const DEFAULT_MODEL: &str = "qwen2.5:3b-instruct";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OllamaConfig {

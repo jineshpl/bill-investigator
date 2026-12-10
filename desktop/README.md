@@ -18,6 +18,9 @@ on the page.
 
 ![Bill Investigator showing two findings for a bill and EOB that disagree](docs/screenshot.png)
 
+*Above: the app reading a bill and EOB with `qwen2.5:3b-instruct` running
+locally in Ollama, on a CPU-only machine.*
+
 Every piece of evidence opens on its page, highlighted, so you can check it
 yourself:
 
@@ -38,10 +41,12 @@ from source:
 2. Install [Ollama](https://ollama.com) and pull a model that follows JSON schemas well:
 
    ```sh
-   ollama pull qwen2.5:7b-instruct
+   ollama pull qwen2.5:3b-instruct
    ```
 
-   Any chat model Ollama serves will work; pick it in **Settings**. Already
+   That's the default: on the eval it found every planted error type with
+   no false alarms, and it runs on a CPU. Any chat model Ollama serves
+   will work; pick it in **Settings**. Already
    running llama.cpp's `llama-server`, LM Studio or vLLM? Choose
    **Local server with an OpenAI-style API** in Settings and enter its
    address (e.g. `http://127.0.0.1:8080/v1`). Larger
@@ -137,7 +142,7 @@ reports per-rule precision and recall, how many extracted items verified,
 and time per case:
 
 ```sh
-cargo run --release -p bi-eval -- --engine ollama --model qwen2.5:7b-instruct --format pdf
+cargo run --release -p bi-eval -- --engine ollama --model qwen2.5:3b-instruct --format pdf
 cargo run --release -p bi-eval -- --engine openai --url http://127.0.0.1:8080/v1
 ```
 
