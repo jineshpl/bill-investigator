@@ -16,6 +16,10 @@ Documents never leave the machine. Every finding cites the exact text on the
 page it rests on, and nothing the model extracts is trusted until it is found
 on the page.
 
+![Demo: loading a sample bill and EOB, investigating, and opening the evidence for each finding](docs/demo.gif)
+
+*A 30-second run of two bundled samples, no model needed. [Full-quality video (MP4)](docs/demo.mp4).*
+
 ![Bill Investigator showing two findings for a bill and EOB that disagree](docs/screenshot.png)
 
 *Above: the app reading a bill and EOB with `qwen2.5:3b-instruct` running
@@ -66,6 +70,7 @@ No model yet? Choose **Try a sample**, or start a sample directly:
 cargo run --release -- --sample 2
 ```
 
+If no model server is running, **Try a sample** reads the sample with the built-in reader automatically and says so.
 Samples run through the same verifier and checks. They're read by a small
 built-in reader that understands only the samples' fixed layout, so the app
 can be tried without a model. It refuses any other document.

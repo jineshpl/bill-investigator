@@ -7,6 +7,10 @@ flag duplicates, totals that don't add up, unusual units, balances above
 what the EOB says you owe, and services the EOB never mentions. Every
 finding cites the exact text it rests on.
 
+![Demo: loading a sample bill and EOB, investigating, and opening the evidence for each finding](desktop/docs/demo.gif)
+
+*The desktop app running a bundled sample with no model installed: two findings, each with the exact text it rests on, highlighted on its page. [Full-quality video (MP4)](desktop/docs/demo.mp4).*
+
 This repository holds two implementations of the idea:
 
 | Folder | What | Model |
