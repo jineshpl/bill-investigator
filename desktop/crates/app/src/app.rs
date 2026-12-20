@@ -8,7 +8,7 @@ use eframe::egui::{self, Color32, RichText};
 
 use crate::samples::SAMPLES;
 use crate::settings::{Engine, Settings};
-use crate::state::{AppState, EXTENSIONS, Job, ModelStatus};
+use crate::state::{AppState, EXTENSIONS, Input, Job, ModelStatus};
 
 const SETTINGS_KEY: &str = "settings";
 
@@ -116,11 +116,18 @@ impl BillApp {
     fn start(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
         self.notice = None;
-        self.state.start(
-            self.settings.backend(),
-            self.settings.options(),
-            move || ctx.request_repaint(),
-        );
+        let backend = if use_sample_reader(&self.settings, &self.state.models, &self.state.inputs) {
+            self.notice = Some(
+                "No model server is running, so the sample was read with the built-in sample reader."
+                    .into(),
+            );
+            std::sync::Arc::new(crate::samples::SampleReader) as _
+        } else {
+            self.settings.backend()
+        };
+        self.state.start(backend, self.settings.options(), move || {
+            ctx.request_repaint()
+        });
     }
 
     fn add_files(&mut self, paths: Vec<std::path::PathBuf>) {
@@ -380,6 +387,16 @@ fn server_rows(
         .on_hover_text("Or type a model name");
     ui.end_row();
     recheck
+}
+
+/// Whether a run should fall back to the built-in sample reader instead of
+/// the configured model: only when every input is a bundled sample and the model
+/// server could not be reached, so "Try a sample" works without a model.
+pub fn use_sample_reader(settings: &Settings, models: &ModelStatus, inputs: &[Input]) -> bool {
+    settings.engine != Engine::SampleReader
+        && !inputs.is_empty()
+        && inputs.iter().all(|i| matches!(i, Input::Sample(_)))
+        && matches!(models, ModelStatus::Unavailable(_))
 }
 
 /// The status dot colour and text for the top bar.
@@ -671,6 +688,25 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn samples_fall_back_to_the_sample_reader_without_a_model_server() {
+        let s = Settings::default();
+        let down = ModelStatus::Unavailable("refused".into());
+        let up = ModelStatus::Ready(vec!["m".into()]);
+        let sample = vec![Input::Sample(&SAMPLES[0])];
+        let file = vec![Input::File("bill.pdf".into())];
+        assert!(use_sample_reader(&s, &down, &sample));
+        assert!(!use_sample_reader(&s, &up, &sample));
+        assert!(!use_sample_reader(&s, &down, &file));
+        assert!(!use_sample_reader(&s, &down, &[]));
+        // Already the sample reader: no fallback (and no notice) needed.
+        let demo = Settings {
+            engine: Engine::SampleReader,
+            ..Default::default()
+        };
+        assert!(!use_sample_reader(&demo, &down, &sample));
     }
 
     #[test]
