@@ -40,6 +40,14 @@ const SERVICES: &[(&str, &str, i64)] = &[
     ("90686", "Flu vaccine", 3_900),
 ];
 
+/// Tests that are part of the metabolic panel above.
+const PANEL_TESTS: &[(&str, &str, i64)] = &[
+    ("82947", "Glucose", 2_200),
+    ("84132", "Potassium", 1_900),
+    ("82565", "Creatinine", 2_400),
+    ("80048", "Basic metabolic panel", 7_000),
+];
+
 const CLINICS: &[&str] = &[
     "PINE RIDGE CLINIC",
     "WILLOW CREEK MEDICAL",
@@ -55,17 +63,19 @@ pub enum Scenario {
     WrongTotal,
     TooManyUnits,
     UnevenPrice,
+    PanelPart,
     EobClean,
     EobBalanceTooHigh,
     EobMissingLine,
 }
 
-pub const SCENARIOS: [Scenario; 8] = [
+pub const SCENARIOS: [Scenario; 9] = [
     Scenario::Clean,
     Scenario::Duplicate,
     Scenario::WrongTotal,
     Scenario::TooManyUnits,
     Scenario::UnevenPrice,
+    Scenario::PanelPart,
     Scenario::EobClean,
     Scenario::EobBalanceTooHigh,
     Scenario::EobMissingLine,
@@ -79,6 +89,7 @@ impl Scenario {
             Scenario::WrongTotal => "wrong_total",
             Scenario::TooManyUnits => "too_many_units",
             Scenario::UnevenPrice => "uneven_price",
+            Scenario::PanelPart => "panel_part",
             Scenario::EobClean => "eob_clean",
             Scenario::EobBalanceTooHigh => "eob_balance_too_high",
             Scenario::EobMissingLine => "eob_missing_line",
@@ -93,6 +104,7 @@ impl Scenario {
             Scenario::WrongTotal => ["totals_dont_add_up"].into(),
             Scenario::TooManyUnits => ["units_outlier"].into(),
             Scenario::UnevenPrice => ["uneven_unit_price"].into(),
+            Scenario::PanelPart => ["panel_part_billed"].into(),
             Scenario::EobBalanceTooHigh => ["bill_eob_amount_mismatch"].into(),
             // The unbilled line also leaves the balance above what the EOB says is owed.
             Scenario::EobMissingLine => ["billed_not_on_eob", "bill_eob_amount_mismatch"].into(),
@@ -438,7 +450,8 @@ pub fn generate(n: usize, seed: u64, layouts: Layouts) -> Vec<Case> {
                 | Scenario::Duplicate
                 | Scenario::WrongTotal
                 | Scenario::TooManyUnits
-                | Scenario::UnevenPrice => {
+                | Scenario::UnevenPrice
+                | Scenario::PanelPart => {
                     match scenario {
                         Scenario::Duplicate => {
                             let dup = lines[lines.len() - 1].clone();
@@ -454,6 +467,19 @@ pub fn generate(n: usize, seed: u64, layouts: Layouts) -> Vec<Case> {
                             let mut again = lines[lines.len() - 1].clone();
                             again.charge += 1_000 * (1 + rng.below(5) as i64);
                             lines.push(again);
+                        }
+                        Scenario::PanelPart => {
+                            lines.retain(|l| l.code != "80053");
+                            for (code, desc, charge) in
+                                [("80053", "Metabolic panel", 9_500), *rng.pick(PANEL_TESTS)]
+                            {
+                                lines.push(Line {
+                                    code,
+                                    desc,
+                                    units: 1,
+                                    charge,
+                                });
+                            }
                         }
                         _ => {}
                     }

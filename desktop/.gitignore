@@ -2,3 +2,5 @@
 *.bundle
 .env
 /work
+# Reference data that ships with the app; the root .gitignore skips data/.
+!/crates/core/data/

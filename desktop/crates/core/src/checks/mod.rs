@@ -14,7 +14,8 @@ use rust_decimal::Decimal;
 
 pub use bill_eob::{BillEobAmountMismatch, BilledNotOnEob, PaymentNotCredited};
 pub use bill_only::{
-    DuplicateCharge, SummaryBillOnly, TotalsDontAddUp, UnevenUnitPrice, UnitsOutlier,
+    DuplicateCharge, PanelPartBilled, SummaryBillOnly, TotalsDontAddUp, UnevenUnitPrice,
+    UnitsOutlier,
 };
 
 use crate::model::{Case, Finding, Record, RecordKind};
@@ -32,6 +33,7 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
         Box::new(TotalsDontAddUp),
         Box::new(UnitsOutlier),
         Box::new(UnevenUnitPrice),
+        Box::new(PanelPartBilled),
         Box::new(SummaryBillOnly),
         Box::new(BillEobAmountMismatch),
         Box::new(BilledNotOnEob),

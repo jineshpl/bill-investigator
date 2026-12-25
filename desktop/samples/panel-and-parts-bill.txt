@@ -1,0 +1,15 @@
+LAKEVIEW DIAGNOSTICS (fictional)
+PATIENT STATEMENT
+Patient: Alex Sample          Account: SAMPLE-5005
+Statement date: 11/30/2026
+
+Date        Code      Description                       Units      Charge
+11/17/2026  80053     Comprehensive metabolic panel     1          $95.00
+11/17/2026  82947     Glucose                           1          $22.00
+11/17/2026  84132     Potassium                         1          $19.00
+11/17/2026  83036     Hemoglobin A1c                    1          $41.00
+11/17/2026  36415     Blood draw                        1          $15.00
+
+Total charges $192.00  Adjustments (0.00)  Payments $0.00  Balance due $192.00
+
+Questions about this statement? Call the billing office at 555-0100.

@@ -56,8 +56,9 @@ cargo run --release -p bi-eval -- --engine ollama --model qwen2.5:3b-instruct --
 
 ## Since these runs
 
-The corpus gained an eighth scenario, one service billed at two prices, for the
-`uneven_unit_price` check. The runs above used the seven scenarios that existed
-then, so the same seeds now generate different cases. The new check has been
+The corpus gained two scenarios: one service billed at two prices, for the
+`uneven_unit_price` check, and a lab test billed beside its panel, for
+`panel_part_billed`. The runs above used the seven scenarios that existed
+then, so the same seeds now generate different cases. The new checks have been
 scored with the perfect readers (`--engine oracle` and `sample`), not yet with a
 real model.
