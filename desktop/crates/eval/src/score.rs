@@ -14,11 +14,11 @@ pub struct RuleStats {
 impl RuleStats {
     pub fn precision(&self) -> Option<f64> {
         let d = self.tp + self.fp;
-        (d > 0).then(|| self.tp as f64 / d as f64)
+        (d > 0).then_some(self.tp as f64 / d as f64)
     }
     pub fn recall(&self) -> Option<f64> {
         let d = self.tp + self.fn_;
-        (d > 0).then(|| self.tp as f64 / d as f64)
+        (d > 0).then_some(self.tp as f64 / d as f64)
     }
 }
 

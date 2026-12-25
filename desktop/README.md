@@ -3,8 +3,8 @@
 A native desktop app, written in Rust, that reads a medical bill (and the
 insurer's explanation of benefits, if you have one) with a **model running on
 your own computer** and lists the questions worth asking: duplicate charges,
-totals that don't add up, unusual unit counts, a balance higher than the EOB
-says you owe, services the EOB never mentions, and payments that may not have
+totals that don't add up, unusual unit counts, one service billed at two
+prices, a balance higher than the EOB says you owe, services the EOB never mentions, and payments that may not have
 been applied.
 
 It can also draft a letter to the billing office listing each question with
@@ -109,7 +109,8 @@ files ─▶ ingest ─▶ classify ─▶ extract (per page) ─▶ verify ─�
   a duplicate must be printed as many times as it's extracted, within one
   document; totals are summed only when every line verified; bill/EOB
   comparisons stay quiet when there are several totals blocks or split
-  services. Wording is always "may be worth asking", never an accusation.
+  services; two prices for one code count only with the same modifiers,
+  description and year, and never for catch-all codes. Wording is always "may be worth asking", never an accusation.
 * **Letter** (`bi-core::letter`): a draft to the billing office built only
   from verified findings and their quoted text, with `[placeholders]` for
   personal details.
@@ -141,7 +142,7 @@ files ─▶ ingest ─▶ classify ─▶ extract (per page) ─▶ verify ─�
 `bi-eval` scores any local model on a synthetic corpus of bills and EOBs,
 printed in more than one layout (date-first with `$` amounts; code-first
 with month-name dates, plain amounts and an EOB that prints the service
-date once per claim), with known planted errors (duplicates, wrong totals, unusual units, balances
+date once per claim), with known planted errors (duplicates, wrong totals, unusual units, uneven prices, balances
 above the EOB, services missing from the EOB, and clean controls), and
 reports per-rule precision and recall, how many extracted items verified,
 and time per case:

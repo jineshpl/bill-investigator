@@ -8,10 +8,14 @@ mod bill_eob;
 mod bill_only;
 pub mod visit_level;
 
+use std::collections::BTreeSet;
+
 use rust_decimal::Decimal;
 
 pub use bill_eob::{BillEobAmountMismatch, BilledNotOnEob, PaymentNotCredited};
-pub use bill_only::{DuplicateCharge, SummaryBillOnly, TotalsDontAddUp, UnitsOutlier};
+pub use bill_only::{
+    DuplicateCharge, SummaryBillOnly, TotalsDontAddUp, UnevenUnitPrice, UnitsOutlier,
+};
 
 use crate::model::{Case, Finding, Record, RecordKind};
 
@@ -27,6 +31,7 @@ pub fn all_checks() -> Vec<Box<dyn Check>> {
         Box::new(DuplicateCharge),
         Box::new(TotalsDontAddUp),
         Box::new(UnitsOutlier),
+        Box::new(UnevenUnitPrice),
         Box::new(SummaryBillOnly),
         Box::new(BillEobAmountMismatch),
         Box::new(BilledNotOnEob),
@@ -66,6 +71,14 @@ pub(crate) fn all_of(case: &Case, kind: RecordKind) -> Vec<&Record> {
 pub(crate) fn norm_code(code: Option<&String>) -> Option<String> {
     code.map(|c| c.trim().to_ascii_uppercase())
         .filter(|c| !c.is_empty())
+}
+
+pub(crate) fn norm_modifiers(modifiers: &[String]) -> BTreeSet<String> {
+    modifiers
+        .iter()
+        .map(|m| m.trim().to_ascii_uppercase())
+        .filter(|m| !m.is_empty())
+        .collect()
 }
 
 pub(crate) const TOLERANCE: Decimal = Decimal::from_parts(1, 0, 0, false, 2);

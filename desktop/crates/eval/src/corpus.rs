@@ -54,16 +54,18 @@ pub enum Scenario {
     Duplicate,
     WrongTotal,
     TooManyUnits,
+    UnevenPrice,
     EobClean,
     EobBalanceTooHigh,
     EobMissingLine,
 }
 
-pub const SCENARIOS: [Scenario; 7] = [
+pub const SCENARIOS: [Scenario; 8] = [
     Scenario::Clean,
     Scenario::Duplicate,
     Scenario::WrongTotal,
     Scenario::TooManyUnits,
+    Scenario::UnevenPrice,
     Scenario::EobClean,
     Scenario::EobBalanceTooHigh,
     Scenario::EobMissingLine,
@@ -76,6 +78,7 @@ impl Scenario {
             Scenario::Duplicate => "duplicate",
             Scenario::WrongTotal => "wrong_total",
             Scenario::TooManyUnits => "too_many_units",
+            Scenario::UnevenPrice => "uneven_price",
             Scenario::EobClean => "eob_clean",
             Scenario::EobBalanceTooHigh => "eob_balance_too_high",
             Scenario::EobMissingLine => "eob_missing_line",
@@ -89,6 +92,7 @@ impl Scenario {
             Scenario::Duplicate => ["duplicate_charge"].into(),
             Scenario::WrongTotal => ["totals_dont_add_up"].into(),
             Scenario::TooManyUnits => ["units_outlier"].into(),
+            Scenario::UnevenPrice => ["uneven_unit_price"].into(),
             Scenario::EobBalanceTooHigh => ["bill_eob_amount_mismatch"].into(),
             // The unbilled line also leaves the balance above what the EOB says is owed.
             Scenario::EobMissingLine => ["billed_not_on_eob", "bill_eob_amount_mismatch"].into(),
@@ -433,7 +437,8 @@ pub fn generate(n: usize, seed: u64, layouts: Layouts) -> Vec<Case> {
                 Scenario::Clean
                 | Scenario::Duplicate
                 | Scenario::WrongTotal
-                | Scenario::TooManyUnits => {
+                | Scenario::TooManyUnits
+                | Scenario::UnevenPrice => {
                     match scenario {
                         Scenario::Duplicate => {
                             let dup = lines[lines.len() - 1].clone();
@@ -445,6 +450,11 @@ pub fn generate(n: usize, seed: u64, layouts: Layouts) -> Vec<Case> {
                             units: 5 + rng.below(4) as u32,
                             charge: 0,
                         }),
+                        Scenario::UnevenPrice => {
+                            let mut again = lines[lines.len() - 1].clone();
+                            again.charge += 1_000 * (1 + rng.below(5) as i64);
+                            lines.push(again);
+                        }
                         _ => {}
                     }
                     for l in &mut lines {
@@ -535,8 +545,9 @@ mod tests {
 
     #[test]
     fn generation_is_deterministic_and_covers_every_scenario() {
-        let a = generate(14, 7, Layouts::Mixed);
-        let b = generate(14, 7, Layouts::Mixed);
+        let n = 2 * SCENARIOS.len();
+        let a = generate(n, 7, Layouts::Mixed);
+        let b = generate(n, 7, Layouts::Mixed);
         assert_eq!(
             a.iter().map(|c| &c.files).collect::<Vec<_>>(),
             b.iter().map(|c| &c.files).collect::<Vec<_>>()
@@ -544,12 +555,13 @@ mod tests {
         let seen: BTreeSet<_> = a.iter().map(|c| c.scenario).collect();
         assert_eq!(seen.len(), SCENARIOS.len());
         assert_ne!(
-            generate(14, 8, Layouts::Mixed)[0].files,
+            generate(n, 8, Layouts::Mixed)[0].files,
             a[0].files,
             "seed matters"
         );
         assert_eq!(a[0].layout, Layout::Classic);
-        assert_eq!(a[7].layout, Layout::Modern);
-        assert!(a[7].files[0].1.contains("Account number SAMPLE-"));
+        let second_round = &a[SCENARIOS.len()];
+        assert_eq!(second_round.layout, Layout::Modern);
+        assert!(second_round.files[0].1.contains("Account number SAMPLE-"));
     }
 }
