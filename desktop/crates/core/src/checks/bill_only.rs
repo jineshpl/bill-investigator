@@ -2,10 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 
-use super::{Check, TOLERANCE, all_of, norm_code, verified_of};
+use super::{Check, TOLERANCE, all_of, norm_code, norm_modifiers, verified_of};
 use crate::dates::parse_date;
 use crate::model::{Case, Finding, Record, RecordKind, Severity};
 use crate::money::{format_money, money_tokens, parse_money};
@@ -37,12 +37,7 @@ impl Check for DuplicateCharge {
             ) else {
                 continue;
             };
-            let mods = line
-                .modifiers
-                .iter()
-                .map(|m| m.trim().to_ascii_uppercase())
-                .filter(|m| !m.is_empty())
-                .collect();
+            let mods = norm_modifiers(&line.modifiers);
             groups
                 .entry((r.doc_id().to_string(), day, code, mods, charge))
                 .or_default()
@@ -238,6 +233,158 @@ impl Check for UnitsOutlier {
     }
 }
 
+/// The same service billed at more than one price per unit on one bill.
+///
+/// Prices differ for good reasons, so this stays quiet unless the rows really are the
+/// same service: same code, modifiers and calendar year (price lists change yearly), and
+/// no differing descriptions. Codes that stand for "anything else" are left out.
+pub struct UnevenUnitPrice;
+
+struct PricedLine<'a> {
+    record: &'a Record,
+    units: Decimal,
+    price: Decimal,
+}
+
+impl Check for UnevenUnitPrice {
+    fn id(&self) -> &'static str {
+        "uneven_unit_price"
+    }
+
+    fn run(&self, case: &Case) -> Vec<Finding> {
+        let mut groups: BTreeMap<(String, String, BTreeSet<String>, i32), Vec<PricedLine>> =
+            BTreeMap::new();
+        for record in verified_of(case, RecordKind::BillLine) {
+            let Some(line) = record.line() else { continue };
+            let (Some(code), Some(day), Some(charge), Some(units)) = (
+                norm_code(line.code.as_ref()),
+                line.date.as_deref().and_then(parse_date),
+                line.charge_value(),
+                line.units.filter(|u| *u > 0).map(Decimal::from),
+            ) else {
+                continue;
+            };
+            // Credits and reversals are not prices.
+            if charge <= Decimal::ZERO || !names_one_service(&code) {
+                continue;
+            }
+            groups
+                .entry((
+                    record.doc_id().to_string(),
+                    code,
+                    norm_modifiers(&line.modifiers),
+                    day.year(),
+                ))
+                .or_default()
+                .push(PricedLine {
+                    record,
+                    units,
+                    price: charge / units,
+                });
+        }
+        groups
+            .into_iter()
+            .filter_map(|((_, code, _, _), lines)| {
+                // One line per distinct price, in the order printed.
+                let mut prices: Vec<&PricedLine> = vec![];
+                for l in &lines {
+                    if prices.iter().all(|p| (p.price - l.price).abs() > TOLERANCE) {
+                        prices.push(l);
+                    }
+                }
+                if prices.len() < 2 || !same_description(&lines) || may_be_misread(&lines) {
+                    return None;
+                }
+                let lowest = prices.iter().map(|p| p.price).min()?;
+                let extra: Decimal = lines.iter().map(|l| (l.price - lowest) * l.units).sum();
+                let listed: Vec<String> = prices
+                    .iter()
+                    .map(|p| {
+                        let date = p.record.line().and_then(|l| l.date.as_deref());
+                        format!(
+                            "{} per unit on {}",
+                            format_money(p.price.round_dp(2)),
+                            date.unwrap_or_default()
+                        )
+                    })
+                    .collect();
+                Some(Finding {
+                    rule: self.id().into(),
+                    title: format!("{code} is billed at {} different prices", prices.len()),
+                    severity: Severity::Medium,
+                    explanation: format!(
+                        "Code {code} is billed at {}. It may be worth asking the provider why \
+                         the price differs.",
+                        join_and(&listed)
+                    ),
+                    dollar_impact: Some(extra.round_dp(2)),
+                    evidence: lines.iter().map(|l| l.record.id.clone()).collect(),
+                })
+            })
+            .collect()
+    }
+}
+
+/// Whether a code is a CPT or HCPCS code for one particular service. Revenue codes
+/// ("0250 Pharmacy") and catch-all codes ("unlisted", "unclassified drug") cover many
+/// things, so their prices are expected to vary.
+fn names_one_service(code: &str) -> bool {
+    const CATCH_ALL: [&str; 9] = [
+        "99070", "A4649", "A9150", "A9270", "C9399", "E1399", "J3490", "J3590", "J7999",
+    ];
+    let b = code.as_bytes();
+    b.len() == 5
+        && b[1..4].iter().all(u8::is_ascii_digit)
+        && b[0].is_ascii_alphanumeric()
+        && b[4].is_ascii_alphanumeric()
+        && (b[0].is_ascii_digit() || b[4].is_ascii_digit())
+        && !code.ends_with("99")
+        && !CATCH_ALL.contains(&code)
+}
+
+/// False if any two rows describe the service differently.
+fn same_description(lines: &[PricedLine]) -> bool {
+    let words: BTreeSet<String> = lines
+        .iter()
+        .filter_map(|l| l.record.line()?.description.as_deref())
+        .map(|d| {
+            d.split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_lowercase)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|d| !d.is_empty())
+        .collect();
+    words.len() <= 1
+}
+
+/// A row can print several amounts (charge, adjustment, balance). If a row also prints
+/// what it would cost at another row's price, the reader may have picked the wrong
+/// column, so the prices can't be compared.
+fn may_be_misread(lines: &[PricedLine]) -> bool {
+    lines.iter().any(|l| {
+        let printed = money_tokens(&l.record.source.source_text);
+        lines
+            .iter()
+            .filter(|other| (other.price - l.price).abs() > TOLERANCE)
+            .any(|other| {
+                let expected = other.price * l.units;
+                printed
+                    .iter()
+                    .any(|v| (v.abs() - expected).abs() <= TOLERANCE)
+            })
+    })
+}
+
+fn join_and(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+    }
+}
+
 /// The bill is a summary: it lists no individual services.
 pub struct SummaryBillOnly;
 
@@ -422,6 +569,140 @@ mod tests {
         assert_eq!(f.len(), 1);
         assert_eq!(f[0].title, "3 units billed for 85025");
         assert_eq!(f[0].dollar_impact, Some(dec!(96.00)));
+    }
+
+    #[test]
+    fn same_service_at_two_prices_is_flagged() {
+        let case = bill_case(
+            &[
+                row("10/13/2026", "85025", 1, "$48.00"),
+                row("10/20/2026", "85025", 2, "$124.00"),
+                row("10/27/2026", "85025", 1, "$48.00"),
+                row("10/20/2026", "80053", 1, "$95.00"),
+            ],
+            None,
+        );
+        let f = UnevenUnitPrice.run(&case);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].title, "85025 is billed at 2 different prices");
+        assert!(
+            f[0].explanation
+                .contains("$48.00 per unit on 10/13/2026 and $62.00 per unit on 10/20/2026")
+        );
+        assert_eq!(f[0].dollar_impact, Some(dec!(28.00)), "2 units at $14 more");
+        assert_eq!(f[0].evidence.len(), 3);
+        assert!(f[0].explanation.contains("may be worth asking"));
+    }
+
+    #[test]
+    fn three_prices_are_all_listed() {
+        let case = bill_case(
+            &[
+                row("10/13/2026", "85025", 1, "$48.00"),
+                row("10/14/2026", "85025", 1, "$50.00"),
+                row("10/15/2026", "85025", 1, "$60.00"),
+            ],
+            None,
+        );
+        let f = UnevenUnitPrice.run(&case);
+        assert!(
+            f[0].explanation
+                .contains("$48.00 per unit on 10/13/2026, $50.00 per unit on 10/14/2026 and $60")
+        );
+        assert_eq!(f[0].dollar_impact, Some(dec!(14.00)));
+    }
+
+    /// Runs the check on two rows for one code.
+    fn uneven(a: Row, b: Row) -> usize {
+        let case = bill_case(&[a, b], None);
+        assert!(case.records.iter().all(|r| r.is_verified()));
+        UnevenUnitPrice.run(&case).len()
+    }
+
+    #[test]
+    fn ordinary_price_differences_are_silent() {
+        let base = || row("10/13/2026", "85025", 1, "$48.00");
+        assert_eq!(uneven(base(), row("10/20/2026", "85025", 1, "$62.00")), 1);
+        // More units at the same price, including one that doesn't divide evenly.
+        assert_eq!(uneven(base(), row("10/20/2026", "85025", 3, "$144.00")), 0);
+        let third = row("10/20/2026", "85025", 3, "$100.00");
+        assert_eq!(uneven(row("10/13/2026", "85025", 1, "$33.33"), third), 0);
+        // A new year can bring a new price list.
+        assert_eq!(uneven(base(), row("01/05/2027", "85025", 1, "$62.00")), 0);
+        // A modifier can change what was done.
+        let modified = Row {
+            mods: &["26"],
+            ..row("10/20/2026", "85025", 1, "$20.00")
+        };
+        assert_eq!(uneven(base(), modified), 0);
+        // A reversal is not a price.
+        assert_eq!(uneven(base(), row("10/20/2026", "85025", 1, "-$48.00")), 0);
+    }
+
+    #[test]
+    fn codes_that_cover_many_things_are_silent() {
+        for code in ["J3490", "99070", "84999", "0250", "J3590"] {
+            let n = uneven(
+                row("10/13/2026", code, 1, "$48.00"),
+                row("10/20/2026", code, 1, "$62.00"),
+            );
+            assert_eq!(n, 0, "{code}");
+        }
+        for code in ["J1100", "0001A", "G0463", "99213"] {
+            let n = uneven(
+                row("10/13/2026", code, 1, "$48.00"),
+                row("10/20/2026", code, 1, "$62.00"),
+            );
+            assert_eq!(n, 1, "{code}");
+        }
+    }
+
+    #[test]
+    fn uneven_price_needs_the_same_description_and_bill() {
+        let rows = [
+            row("10/13/2026", "85025", 1, "$48.00"),
+            row("10/20/2026", "85025", 1, "$62.00"),
+        ];
+        let mut case = bill_case(&rows, None);
+        if let crate::model::RecordData::Line(l) = &mut case.records[1].data {
+            l.description = Some("Blood count, manual".into());
+        }
+        assert!(UnevenUnitPrice.run(&case).is_empty());
+
+        let [a, b] = rows;
+        let mut two_bills = Case::default();
+        add_bill(&mut two_bills, "a", &[a], None);
+        add_bill(&mut two_bills, "b", &[b], None);
+        crate::verify::verify_case(&mut two_bills);
+        assert!(UnevenUnitPrice.run(&two_bills).is_empty());
+    }
+
+    #[test]
+    fn a_charge_read_from_the_wrong_column_is_not_a_price_difference() {
+        let mut case = bill_case(
+            &[
+                row("10/13/2026", "85025", 1, "$48.00"),
+                row("10/20/2026", "85025", 1, "$12.00"),
+            ],
+            None,
+        );
+        assert_eq!(UnevenUnitPrice.run(&case).len(), 1);
+        // The second row really prints "$48.00  $12.00": charge, then balance.
+        case.records[1].source.source_text = "10/20/2026  85025  Service  1  $48.00  $12.00".into();
+        assert!(UnevenUnitPrice.run(&case).is_empty());
+    }
+
+    #[test]
+    fn unverified_lines_do_not_set_a_price() {
+        let mut case = bill_case(
+            &[
+                row("10/13/2026", "85025", 1, "$48.00"),
+                row("10/20/2026", "85025", 1, "$62.00"),
+            ],
+            None,
+        );
+        case.records[1].verification = Verification::Unverified("x".into());
+        assert!(UnevenUnitPrice.run(&case).is_empty());
     }
 
     #[test]
