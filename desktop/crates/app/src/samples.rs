@@ -13,7 +13,7 @@ pub struct Sample {
     pub files: &'static [(&'static str, &'static str)],
 }
 
-pub static SAMPLES: [Sample; 4] = [
+pub static SAMPLES: [Sample; 5] = [
     Sample {
         title: "Duplicate lab charge",
         description: "A clinic statement that lists the same blood test twice.",
@@ -50,6 +50,14 @@ pub static SAMPLES: [Sample; 4] = [
         files: &[(
             "clean-bill.txt",
             include_str!("../../../samples/clean-bill.txt"),
+        )],
+    },
+    Sample {
+        title: "Lab panel and its parts",
+        description: "A lab bill that charges for a panel and again for two tests that are in it.",
+        files: &[(
+            "panel-and-parts-bill.txt",
+            include_str!("../../../samples/panel-and-parts-bill.txt"),
         )],
     },
 ];
@@ -129,6 +137,11 @@ mod tests {
     #[test]
     fn clean_sample_has_no_findings() {
         assert!(rules(&SAMPLES[3]).is_empty());
+    }
+
+    #[test]
+    fn panel_sample() {
+        assert_eq!(rules(&SAMPLES[4]), vec!["panel_part_billed"]);
     }
 
     #[test]

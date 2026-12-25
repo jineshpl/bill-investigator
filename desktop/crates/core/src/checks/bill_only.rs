@@ -325,6 +325,123 @@ impl Check for UnevenUnitPrice {
     }
 }
 
+/// A lab panel billed together with tests that are already part of it.
+///
+/// Insurers expect the panel code to cover its tests, but a test can be repeated on the
+/// same day for a good reason, which a modifier on its row shows. So this only compares
+/// rows with the same modifiers, and never rows marked as repeat or separate services.
+/// Rows need a date, a charge above zero and no reversal of the same code that day.
+pub struct PanelPartBilled;
+
+/// Modifiers for a repeated test (91), a separate service (59 and the X ones) or a
+/// repeated procedure (76, 77).
+const SEPARATE_SERVICE: [&str; 8] = ["59", "76", "77", "91", "XE", "XP", "XS", "XU"];
+
+impl Check for PanelPartBilled {
+    fn id(&self) -> &'static str {
+        "panel_part_billed"
+    }
+
+    fn run(&self, case: &Case) -> Vec<Finding> {
+        // One document, date and set of modifiers.
+        type Visit = (String, NaiveDate, BTreeSet<String>);
+        type RowsByCode<'a> = BTreeMap<String, Vec<(&'a Record, Decimal)>>;
+        let mut days: BTreeMap<Visit, RowsByCode> = BTreeMap::new();
+        for r in verified_of(case, RecordKind::BillLine) {
+            let Some(line) = r.line() else { continue };
+            let (Some(code), Some(day), Some(charge)) = (
+                norm_code(line.code.as_ref()),
+                line.date.as_deref().and_then(parse_date),
+                line.charge_value(),
+            ) else {
+                continue;
+            };
+            let mods = norm_modifiers(&line.modifiers);
+            if mods.iter().any(|m| SEPARATE_SERVICE.contains(&m.as_str())) {
+                continue;
+            }
+            days.entry((r.doc_id().to_string(), day, mods))
+                .or_default()
+                .entry(code)
+                .or_default()
+                .push((r, charge));
+        }
+        let mut findings = vec![];
+        for mut codes in days.into_values() {
+            codes.retain(|_, rows| rows.iter().all(|(_, charge)| *charge > Decimal::ZERO));
+            // Largest panel first, so a test counts once, under the panel that covers most.
+            let mut panels: Vec<(usize, String)> = codes
+                .keys()
+                .filter_map(|c| Some((reference::panel_size(c)?, c.clone())))
+                .collect();
+            panels.sort_by(|a, b| b.cmp(a));
+            for (_, panel) in panels {
+                let Some(panel_rows) = codes.get(&panel).cloned() else {
+                    continue; // already part of a larger panel
+                };
+                let parts: Vec<String> = codes
+                    .keys()
+                    .filter(|c| reference::is_part_of_panel(c, &panel))
+                    .cloned()
+                    .collect();
+                if parts.is_empty() {
+                    continue;
+                }
+                let part_rows: Vec<(&Record, Decimal)> = parts
+                    .iter()
+                    .filter_map(|c| codes.remove(c))
+                    .flatten()
+                    .collect();
+                findings.push(self.finding(&panel, &panel_rows, &parts, &part_rows));
+            }
+        }
+        findings
+    }
+}
+
+impl PanelPartBilled {
+    fn finding(
+        &self,
+        panel: &str,
+        panel_rows: &[(&Record, Decimal)],
+        parts: &[String],
+        part_rows: &[(&Record, Decimal)],
+    ) -> Finding {
+        let named = |code: &str| match reference::lookup(code) {
+            Some(info) => format!("{code} ({})", info.description),
+            None => code.to_string(),
+        };
+        let one = parts.len() == 1;
+        let title = if one {
+            format!("{} is already part of {panel}", parts[0])
+        } else {
+            format!("{} codes are already part of {panel}", parts.len())
+        };
+        let date = panel_rows[0].0.line().and_then(|l| l.date.as_deref());
+        Finding {
+            rule: self.id().into(),
+            title,
+            severity: Severity::Medium,
+            explanation: format!(
+                "On {}, this bill charges for {} and also for {}, which {} normally included in \
+                 that panel. It may be worth asking the provider whether {} done separately, \
+                 such as on a second blood sample.",
+                date.unwrap_or("the same day"),
+                named(panel),
+                join_and(&parts.iter().map(|c| named(c)).collect::<Vec<_>>()),
+                if one { "is" } else { "are" },
+                if one { "it was" } else { "they were" },
+            ),
+            dollar_impact: Some(part_rows.iter().map(|(_, charge)| *charge).sum()),
+            evidence: panel_rows
+                .iter()
+                .chain(part_rows)
+                .map(|(r, _)| r.id.clone())
+                .collect(),
+        }
+    }
+}
+
 /// Whether a code is a CPT or HCPCS code for one particular service. Revenue codes
 /// ("0250 Pharmacy") and catch-all codes ("unlisted", "unclassified drug") cover many
 /// things, so their prices are expected to vary.
@@ -703,6 +820,116 @@ mod tests {
         );
         case.records[1].verification = Verification::Unverified("x".into());
         assert!(UnevenUnitPrice.run(&case).is_empty());
+    }
+
+    #[test]
+    fn a_test_billed_beside_its_panel_is_flagged() {
+        let case = bill_case(
+            &[
+                row("10/13/2026", "82947", 1, "$22.00"),
+                row("10/13/2026", "80053", 1, "$95.00"),
+                row("10/13/2026", "83036", 1, "$41.00"),
+            ],
+            None,
+        );
+        let f = PanelPartBilled.run(&case);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].title, "82947 is already part of 80053");
+        assert_eq!(
+            f[0].explanation,
+            "On 10/13/2026, this bill charges for 80053 (comprehensive metabolic panel) and also \
+             for 82947 (glucose test), which is normally included in that panel. It may be worth \
+             asking the provider whether it was done separately, such as on a second blood sample."
+        );
+        assert_eq!(f[0].dollar_impact, Some(dec!(22.00)));
+        assert_eq!(f[0].evidence, vec!["bill:bill_line:1", "bill:bill_line:0"]);
+    }
+
+    #[test]
+    fn each_test_counts_once_under_the_largest_panel() {
+        // Glucose is in both panels, and the basic panel is inside the comprehensive one.
+        let case = bill_case(
+            &[
+                row("10/13/2026", "80053", 1, "$95.00"),
+                row("10/13/2026", "80048", 1, "$70.00"),
+                row("10/13/2026", "82947", 1, "$22.00"),
+                row("10/13/2026", "80061", 1, "$60.00"),
+                row("10/13/2026", "84478", 1, "$18.00"),
+            ],
+            None,
+        );
+        let f = PanelPartBilled.run(&case);
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[0].title, "2 codes are already part of 80053");
+        assert!(f[0].explanation.contains(
+            "for 80048 (basic metabolic panel) and 82947 (glucose test), which are normally"
+        ));
+        assert_eq!(f[0].dollar_impact, Some(dec!(92.00)));
+        assert_eq!(f[1].title, "84478 is already part of 80061");
+    }
+
+    /// Runs the check on a comprehensive panel and one other row.
+    fn beside_panel(other: Row) -> usize {
+        let case = bill_case(&[row("10/13/2026", "80053", 1, "$95.00"), other], None);
+        assert!(case.records.iter().all(|r| r.is_verified()));
+        PanelPartBilled.run(&case).len()
+    }
+
+    #[test]
+    fn tests_with_a_reason_to_be_separate_are_silent() {
+        assert_eq!(beside_panel(row("10/13/2026", "82947", 1, "$22.00")), 1);
+        assert_eq!(beside_panel(row("10/14/2026", "82947", 1, "$22.00")), 0);
+        assert_eq!(beside_panel(row("10/13/2026", "82947", 1, "$0.00")), 0);
+        assert_eq!(beside_panel(row("10/13/2026", "80061", 1, "$60.00")), 0);
+        for m in ["91", "59", "XU", "76", "QW"] {
+            let marked = Row {
+                mods: &[m],
+                ..row("10/13/2026", "82947", 1, "$22.00")
+            };
+            assert_eq!(beside_panel(marked), 0, "{m}");
+        }
+    }
+
+    #[test]
+    fn a_reversed_charge_or_free_panel_is_silent() {
+        let reversed = bill_case(
+            &[
+                row("10/13/2026", "80053", 1, "$95.00"),
+                row("10/13/2026", "82947", 1, "$22.00"),
+                row("10/13/2026", "82947", 1, "-$22.00"),
+            ],
+            None,
+        );
+        assert!(PanelPartBilled.run(&reversed).is_empty());
+        let listed_only = bill_case(
+            &[
+                row("10/13/2026", "80061", 1, "$0.00"),
+                row("10/13/2026", "82465", 1, "$20.00"),
+                row("10/13/2026", "84478", 1, "$18.00"),
+            ],
+            None,
+        );
+        assert!(PanelPartBilled.run(&listed_only).is_empty());
+    }
+
+    #[test]
+    fn panel_and_test_must_be_verified_and_on_one_bill() {
+        let rows = || {
+            [
+                row("10/13/2026", "80053", 1, "$95.00"),
+                row("10/13/2026", "82947", 1, "$22.00"),
+            ]
+        };
+        let mut case = bill_case(&rows(), None);
+        case.records[1].verification = Verification::Unverified("x".into());
+        assert!(PanelPartBilled.run(&case).is_empty());
+
+        let [a, b] = rows();
+        let mut two_bills = Case::default();
+        add_bill(&mut two_bills, "a", &[a], None);
+        add_bill(&mut two_bills, "b", &[b], None);
+        crate::verify::verify_case(&mut two_bills);
+        assert!(PanelPartBilled.run(&two_bills).is_empty());
     }
 
     #[test]

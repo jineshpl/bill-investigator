@@ -4,7 +4,7 @@ Find questions worth asking about a medical bill. Load a bill (and the
 insurer's explanation of benefits); a model extracts the line items, every
 extracted fact is checked against the page it came from, and plain rules
 flag duplicates, totals that don't add up, unusual units, one service billed
-at two prices, balances above
+at two prices, lab tests billed beside a panel that includes them, balances above
 what the EOB says you owe, and services the EOB never mentions. Every
 finding cites the exact text it rests on.
 
